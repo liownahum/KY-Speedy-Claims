@@ -17,7 +17,7 @@ This is the main finance reference. Use the [Quick Start](QuickStart.md) for onb
 
 In this guide, **KY Claims → Prepare…** means open the top menu, then choose that action. If the menu is missing, see [troubleshooting](#troubleshooting). A spare blank Sheet1 tab is not used for setup.
 
-**Version 0.3.0-preview.1 is a local implementation preview.** The new payment/currency, correction/recovery, selected-week export, Sunday schedule and layout changes need native Google acceptance. Historical copied-workbook tests used one Google account and earlier builds; they do not validate this release. Use a separate synthetic event before real collection and include an independent finance IC in acceptance.
+**Version 0.3.0-preview.2 is a source preview.** It adds the optional currency setup dialog, which needs Google installation and acceptance. A private single-account preview.1 run checked normal payment/currency, corrections, cancellation, regeneration, retained PDFs, short-PDF signatures and timer configuration. That evidence applies to its [recorded build and scenarios](live-validation.md#browser-assisted-operations-acceptance--1-december-2026). Use a separate synthetic event before real collection and include an independent finance IC in acceptance.
 
 ## Find what you need
 
@@ -75,7 +75,7 @@ In **KY Setup**, enter:
 | Event title | Enter the event's name. This is added to descriptions on the voucher. | Youth Camp 2026 |
 | Event folder link (optional) | Open the event's folder in Drive, copy its address from your browser, and paste it here. Leave this blank to create the claims folder in My Drive. | Your event planning folder's link |
 | Ask for congregation? | Tick to let claimants choose their congregation. Leave unticked to use **Youth** for every claim. | Unticked for a Youth-only event |
-| Alternate currency (optional), B35 | Enter one three-letter code other than SGD, or leave blank for SGD only. | MYR |
+| Alternate currency (optional), B35 | Use Set up currency (optional), or enter one three-letter code other than SGD. Blank means SGD only. | IDR or MYR |
 | SGD for 1 alternate unit, B36 | Enter the finance-set rate, with up to six decimal places. | 0.30 means 1 MYR = 0.30 SGD |
 
 Check the event code and title carefully. **They cannot be changed after you prepare the event.** For another event, make another copy of the blank template.
@@ -99,6 +99,17 @@ For example:
 These are examples; enter the list that suits your event. Another event can use a completely different list. Use one letter from A to Z per category, with no repeated names or letters. The category letter is separate from the event code: **CAMP26** identifies the whole camp, while **G** identifies Games within it. Leave the list empty only if the event does not use expense categories.
 
 When you prepare the event, the form gains two required dropdowns: **Expense category**, using your list, and **Receipt type**, with **Hardcopy** and **E-receipt**. You do not need to add these questions yourself. The letter is saved with the claim for the planned finance-tracker connection; tracker serials such as G1 are not generated yet.
+
+#### Choose currencies (optional)
+
+Before Prepare, choose **KY Claims → Set up currency (optional)**:
+
+1. Choose **No** for SGD only, or **Yes** to add one alternate currency.
+2. If Yes, enter its three-letter code, such as **IDR**, then the proposed finance rate as **SGD for 1 alternate unit**. Use a positive rate with up to six decimal places. For illustration only, IDR with `0.00008` would turn IDR 100,000 into SGD 8.00; finance supplies the actual agreed rate.
+3. Review the currency/rate and confirm. The draft is saved in **B35/B36**. Cancel or decline to keep the previous values.
+4. Choose **1. Prepare event / apply settings** to update the event and form. Saving the draft alone does not change the form.
+
+You may skip this step for a new SGD-only event: its alternate currency is blank by default. You can also edit B35/B36 directly, then Prepare. Switching to SGD only does not revalue recorded foreign claims; review any outstanding raw responses before changing the permitted currency.
 
 ### 3. Prepare the event
 
@@ -258,7 +269,7 @@ Sunday exports include claims processed by the time each person's PDF is created
 
 The required **Payment method** choice records PayNow or Bank account. The unchosen part of the standard voucher label is struck through in the generated sheet and PDF. Old claims with no method remain unspecified until explicitly reviewed; do not infer a method from the payment-details text.
 
-Finance can configure **one alternate currency** in B35 and **SGD for 1 alternate unit** in B36, then run **Prepare event / apply settings**. Claimants enter the original amount and select its currency. Example: MYR 50.00 at 0.30 produces SGD 15.00. Vouchers total SGD and show the original foreign amount/rate in the description. Conversion rounds to the nearest SGD cent, with half a cent rounded up; a result below one cent is rejected.
+Finance can choose **Set up currency (optional)** during setup, select SGD only or one alternate code such as IDR, and enter the proposed **SGD for 1 alternate unit** rate. Confirm the draft in B35/B36, then run **Prepare event / apply settings**. No market rate is fetched automatically. Claimants enter the original amount and select its currency. Example: MYR 50.00 at 0.30 produces SGD 15.00. Vouchers total SGD and show the original foreign amount/rate in the description. Conversion rounds to the nearest SGD cent, with half a cent rounded up; a result below one cent is rejected.
 
 Each claim retains its original currency, amount and rate. A later setup-rate change affects future claims only. Review outstanding raw responses before changing the allowed alternate currency. Use the correction flow for an existing claim; a same-currency amount correction retains its historical rate. Earlier SGD records stay SGD.
 
@@ -353,6 +364,6 @@ This preview supports one event per setup spreadsheet, one receipt file per resp
 
 Corrections retain original information and receipt numbers; cancellation remains permanent. Regeneration reconstructs available records and files while retaining original resources. It cannot recreate permanently deleted receipt bytes or guess invalid answers. Service failures can interrupt work; inspect results and use the appropriate retry action.
 
-Layout safeguards and local regression tests do not establish that the reported second-last-line clipping is resolved in Google. Very long descriptions still need review, and every generated PDF needs visual checking. The matching native test must inspect the affected line, totals, signatures and page breaks.
+The preview.1 Google run visually checked fully visible Prepared by, Payment approved by and Verified by labels in one-row and four-row PDFs. Longer descriptions, 30/31-row and multipage vouchers still need native review. Check every generated PDF's final row, totals, signatures and page breaks before printing.
 
-Historical single-account tests apply only to their recorded builds. The new 0.3.0-preview.1 fields, corrections, regeneration, past-week selection, clock-trigger delivery and PDF appearance require the [new native acceptance run](form-pipeline-test.md#new-feature-native-acceptance), including another finance IC's installation. See [live validation](live-validation.md) for actual evidence. Finance's final Voucher Date policy remains to be settled; the current value is the submission week's Monday.
+Single-account results apply to their recorded builds and scenarios. The preview.2 currency dialog and remaining account, calendar, layout and recovery cases need the [native acceptance run](form-pipeline-test.md#new-feature-native-acceptance), including another finance IC's installation. See [live validation](live-validation.md) for actual evidence. Finance's final Voucher Date policy remains to be settled; the current value is the submission week's Monday.

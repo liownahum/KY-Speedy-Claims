@@ -7,7 +7,7 @@ Start with the [Quick Start](QuickStart.md), then use the [Finance User Guide](U
 ## Finance IC: start an event
 
 1. Copy the prepared blank template under the account that will operate the event. Use desktop Google Sheets. Choose **KY Claims → Start / open setup** and complete Google's permission review.
-2. Enter the blue event settings and the event's category list in KY Categories from row 6. Event code/title become fixed after preparation. Optionally enter the alternate currency in B35 and the finance-set **SGD for 1 alternate unit** in B36.
+2. Enter the blue event settings and the event's category list in KY Categories from row 6. Event code/title become fixed after preparation. Choose **KY Claims → Set up currency (optional)**: No for SGD only, or Yes to enter one alternate code (for example IDR) and the proposed finance-set **SGD for 1 alternate unit** rate. Review and confirm the draft in B35/B36. Cancel keeps previous values; a new event also defaults to SGD only if this step is skipped.
 3. Choose **1. Prepare event / apply settings**. Check Stage, Next step and event links. If interrupted, resolve the error and repeat in the same copy, retaining existing resources.
 4. Open Form editor and add exactly one required **Receipt** upload question: one file, Image/PDF, suitable size limit. Set **Verified** email collection, allow repeat responses and check responder access. Check the generated Payment method, Currency and category choices. Tick both manual checks only after inspecting them.
 5. Choose **2. Activate form**. Stage should show **Accepting submissions**. Apply any changed event settings with Prepare before activation.
@@ -19,7 +19,8 @@ Start with the [Quick Start](QuickStart.md), then use the [Finance User Guide](U
 | Action | Purpose |
 | --- | --- |
 | Start / open setup | Initialise the copy or reopen its existing settings. |
-| 1. Prepare event / apply settings | Create/resume resources and apply event/category/congregation/currency settings. |
+| Set up currency (optional) | Choose SGD only or enter and confirm one alternate code and proposed rate; save a draft for Prepare. |
+| 1. Prepare event / apply settings | Create/resume resources and apply event/category/congregation/currency settings, including the currency draft. |
 | 2. Activate form | Check manual acknowledgements, install/reuse the submission trigger and open the form. |
 | Refresh status | Refresh links, processed-claim counts and latest automatic-export result. |
 | Retry incomplete submissions | Continue up to ten incomplete submissions or pending cancellation updates. |
@@ -35,13 +36,13 @@ KY Results shows the latest guided action, rather than a complete history of eve
 
 ## Currency and Sunday schedule
 
-The form collects **PayNow / Bank account** and marks the unused voucher label with strikethrough. Currency choices are SGD plus one optional alternate code. Claimants enter original receipt amounts; finance sets the conversion rate. SGD voucher totals use exact-cent rounding and each recorded claim retains its original amount/currency/rate. Changing setup does not revalue earlier claims.
+The form collects **PayNow / Bank account** and marks the unused voucher label with strikethrough. During setup, **Set up currency (optional)** offers SGD only or SGD plus one code such as IDR and a proposed rate. Finance supplies and confirms the rate; no market quote is fetched. The choice is saved in B35/B36 and applied by Prepare. Direct cell editing remains supported. Claimants enter original receipt amounts; SGD voucher totals use exact-cent rounding and each recorded claim retains its original amount/currency/rate. Changing setup does not revalue earlier claims.
 
 For optional automatic PDFs, tick **Enable Sunday exports?** in B38, set B39 to an evening hour from 18 to 23 and choose **Apply weekly export schedule**. It is off by default; hour 20 means approximately 8–9 p.m. Sunday, Singapore time. Check Schedule status B40 and, after Refresh status, Last automatic export B41. Late Sunday claims or later corrections need manual re-export. The trigger does not close the week or approve payment.
 
 ## Copies and existing installations
 
-Start / open setup binds a copied controller to its own script before its other actions work. If copied properties contain the original installation's IDs, initialisation clears only recognised copied installation settings/results, leaving original resources intact. Same-project/inconsistent bindings stop for review. Unknown properties and unrelated worksheets are preserved. New options use rows 35–42; existing unrelated content there must be moved before upgrade.
+Start / open setup binds a copied controller to its own script before its other actions work. If copied properties contain the original installation's IDs, initialisation clears only recognised copied installation settings/results, leaving original resources intact. Same-project/inconsistent bindings stop for review. Unknown properties and unrelated worksheets are preserved. Currency guidance and options use rows 34–42; existing unrelated content there must be moved before upgrade.
 
 These guards prevent accidental reuse; they are not a security boundary against editors who change the program. Keep finance access restricted. Independent-account installation, ownership transfer and trigger creation need their own native tests.
 
@@ -59,4 +60,4 @@ Google describes [bound scripts](https://developers.google.com/apps-script/guide
 
 ## Implementation and validation
 
-`SetupWorkbook.gs` supplies menu actions, owned layouts, settings/status adapters, results and copy-binding guards. The 0.3.0-preview.1 implementation is local until separately installed and verified. Its tests use service substitutes; they do not establish Google upload ownership, printed layout, independent-account setup or timer delivery. In particular, second-last-line clipping still needs visual confirmation in the affected native PDF. See the [Developer Guide](DeveloperGuide.md), [native checklist](form-pipeline-test.md#new-feature-native-acceptance) and [historical validation record](live-validation.md).
+`SetupWorkbook.gs` supplies menu actions, owned layouts, settings/status adapters, results and copy-binding guards. The preview.2 currency dialog requires separate installation and native acceptance. The [preview.1 validation record](live-validation.md#browser-assisted-operations-acceptance--1-december-2026) covers one-account normal operations, short-PDF signature visibility and timer configuration; it does not establish other accounts, longer layouts, real Sunday delivery or genuinely previous-week exports. See the [Developer Guide](DeveloperGuide.md) and [native checklist](form-pipeline-test.md#new-feature-native-acceptance).

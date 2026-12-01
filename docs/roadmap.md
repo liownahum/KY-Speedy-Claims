@@ -1,8 +1,10 @@
 # Build roadmap
 
-## Current local extension — 0.3.0-preview.1
+## Current local extension — 0.3.0-preview.2
 
-The authorised implementation covers payment-method selection/strikethrough, one finance-rate alternate currency, recorded past-week PDFs, optional Sunday-evening scheduling, reviewed corrections, complete claimant-resource reconstruction and the linked six-guide handbook. Existing cancellation and PDF-retention behaviour remain. The local PDF padding changes require native visual acceptance of the reported second-last-line clipping; do not call it closed from substitute tests.
+The setup sequence now offers **Set up currency (optional)** before Prepare: SGD only by default, or one alternate code such as IDR with a proposed finance-set SGD-per-unit rate. Confirmation saves a draft in the existing currency cells; Prepare applies it. The new dialog needs its own native acceptance; single-account preview.1 evidence is recorded separately.
+
+The authorised implementation covers payment-method selection/strikethrough, one finance-rate alternate currency, recorded past-week PDFs, optional Sunday-evening scheduling, reviewed corrections, claimant-resource reconstruction and the six-guide handbook. Existing cancellation and PDF retention remain. Preview.1 native evidence covers normal single-account operations and unclipped signature text on short PDFs; longer layouts and the full account/calendar/failure matrix remain open.
 
 Before release acceptance, run [new-feature native acceptance](form-pipeline-test.md#new-feature-native-acceptance): verify both payment labels, mixed SGD/alternate amounts and rounding, rate snapshots after changes, previous-week selection, old PDF retention, real Sunday timer delivery/continuation, corrections including rejected raw responses, regeneration preserving cancellations/originals and missing-byte reporting. Include an independent finance IC installing from the [Quick Start](QuickStart.md), plus concurrent submissions and realistic multi-person batches.
 
@@ -72,14 +74,14 @@ Acceptance scenarios:
 
 **Exit evidence:** successful real Forms-to-Drive-to-Sheets tests with synthetic data, including recovery and concurrent submissions.
 
-On 15 November 2026, permanent claim cancellation was added locally: required reason/audit, retained numbers and receipts, active voucher rebuilds, recoverable pending updates, and fresh numbers for corrected submissions. Existing restricted admin access applies. Native Google cancellation acceptance remains pending; see the [acceptance checklist](form-pipeline-test.md#cancellation-acceptance-checklist).
+On 15 November 2026, permanent claim cancellation was added locally: reason/audit, retained numbers and receipts, active voucher rebuilds, pending repair and fresh numbers for separate replacements. Existing restricted admin access applies. The 1 December preview.1 run subsequently checked normal cancellation and exclusion after retry/regeneration/export; all-cancelled and interrupted cases remain in the [acceptance checklist](form-pipeline-test.md#cancellation-acceptance-checklist).
 
 ## Milestone 3: Package guided setup
 
 Implementation on 13 November 2026: a bound-workbook preview now provides event inputs, form-setting acknowledgements, preparation/activation/status menus, retry/export results, and safeguards against inherited event IDs in a copy. All 150 local tests pass. A copy of the private blank native template passed preparation, activation, a browser claim, status, empty retry, and PDF export using one account. The template stayed blank. This is not a public distribution or a second-IC installation pass. See the [guided setup guide](setup-workbook.md).
 
 - Provide event inputs in the Setup Workbook.
-- Enter a per-event category/letter list in KY Categories. An event already using categories may append new names/unused letters after submissions by running Prepare; keep existing mappings and historical snapshots intact. The required form choices, later additions and stored snapshots have local tests; native category submission/update acceptance is outstanding. External finance-tracker mapping and category serial allocation still need the tracker layout and mapping review.
+- Enter a per-event category/letter list in KY Categories. An event already using categories may append new names/unused letters after submissions by running Prepare; keep existing mappings and snapshots intact. Initial category-enabled submission was checked in the preview.1 native run; used-form additions still need their own check. External finance-tracker mapping and serial allocation need the tracker layout and mapping review.
 - Create/configure the event folder, template copy, registers, response destination, form, and triggers.
 - Let the IC enter an existing normal Drive event-folder link as the parent location. Both initial guided preparation with an own-account parent and existing-root relocation were exercised natively. Shared-folder access and a visual folder picker remain to be validated/built.
 - Save resource IDs, settings, and software/template versions for that installation.

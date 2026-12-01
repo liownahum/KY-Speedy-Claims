@@ -2,7 +2,7 @@
 
 KY Speedy Claims is a Google Apps Script application for an event finance IC. It turns Google Form submissions into numbered receipt files, a persistent claims register, one voucher workbook per claimant/week, and retained PDF snapshots for a selected submission week.
 
-This guide describes the local 0.3.0-preview.1 source, including categories, optional congregation, folder placement, PayNow/bank method, finance-rate alternate currency, correction/regeneration, cancellation, selected-week PDFs and optional Sunday scheduling. New-feature native Google acceptance remains outstanding. Refer to the [User Guide](UserGuide.md) for operator instructions and the [decision log](decisions.md) for accepted requirements and unresolved production choices.
+This guide describes the 0.3.0-preview.2 source, including categories, optional congregation, folder placement, payment method, optional finance-rate currency setup, correction/regeneration, cancellation, selected-week PDFs and Sunday scheduling. Its new currency dialog is not installed or natively tested. Preview.1 single-account operations are recorded in [live validation](live-validation.md); independent accounts, real Sunday/previous-week behaviour, longer layouts and additional fault boundaries remain open. Refer to the [User Guide](UserGuide.md) for operator instructions and the [decision log](decisions.md) for accepted requirements and unresolved production choices.
 
 ## Contents
 
@@ -109,6 +109,7 @@ Each event is one script project. Execution starts from a spreadsheet menu actio
 | --- | --- |
 | Open the workbook | `onOpen()` adds the menu without creating event resources. |
 | Start / open setup | `initializeClaimSetupWorkbook` → `claimSetupAction_` → `claimLock_` → binding/copy checks and owned sheet initialisation. |
+| Set up currency (optional) | `configureClaimCurrencyEvent` → `claimSetupAction_` → unlocked choice/code/rate/confirmation prompts → validated draft in B35/B36. Prepare applies it through `claimSetupSettings_` and `ClaimCore.currencySettings`. |
 | Prepare event / apply settings | `prepareClaimEvent` → `claimSetupAction_` → `claimLock_` → `claimSetupApply_` → `setupClaimPipeline_` → configuration/status persistence. |
 | Activate form | `activateClaimEvent` → settings/manual-check validation under `claimLock_` → `activateClaimPipeline_` → install/reuse `onClaimFormSubmit` trigger and open the form. |
 | Actual form submission | `onClaimFormSubmit` → `claimLock_` → active/source guard → `processClaimResponse_` → `claimInput_` and `ClaimProcessor.process`, using `claimStore_` and `claimFilePorts_`. |
@@ -301,7 +302,7 @@ Week metadata is looked up by claimant/week key. A new workbook's ID is saved be
 
 The initial 30-row full template is a starting layout, not a claim limit. The supported source worksheet is `Payment Voucher (full)`. The renderer checks anchor labels, blank/unmerged input areas, the original total formula, and seven unique/nonblank congregation helper entries in `X10:X16`.
 
-Rendering preserves helper values and clean row styling in a new helper sheet before whole-row deletion can shift the original cells. It clears stale validations, resizes the claim section, restores strict congregation validation, fills literal text/amounts, moves the total/footer, and verifies the recalculated cent total. It sets header/row heights and wrapping; a calculated required height over 400 pixels is rejected for review rather than silently truncated. The local layout changes add wrapped-row and footer padding and a larger bottom margin. They do not establish that the user-reported bottom clipping of the Prepared by / Payment approved by row is fixed in the native PDF; retain that acceptance case.
+Rendering preserves helper values and clean row styling in a new helper sheet before whole-row deletion can shift the original cells. It clears stale validations, resizes the claim section, restores strict congregation validation, fills literal text/amounts, moves the total/footer, and verifies the recalculated cent total. It sets header/row heights and wrapping; a calculated required height over 400 pixels is rejected for review rather than silently truncated. Wrapped-row/footer padding and a larger bottom margin support print layout. The preview.1 native run showed fully visible Prepared by / Payment approved by labels in one-row and four-row PDFs; longer and multipage layouts still need acceptance.
 
 `renderWeek` copies a pristine voucher tab to a unique staging tab in the existing weekly workbook. After a successful render/total check it saves the new rendered pointer, fingerprint, revision, and previous owned sheet IDs. Only then does it delete previous owned sheets and known reserved staging/helper garbage. It preserves unrelated non-reserved tabs. Activation uses an available name such as `Voucher (2)` if an unrelated tab already occupies `Voucher`.
 
@@ -436,6 +437,8 @@ npm run bundle -- --installer
 
 Use the current test output for release counts; historical counts apply only to their recorded builds. Some environments report only file-level results for `npm test`; run a file directly to see its individual cases, for example `node test/setup-workbook.test.js`.
 
+The preview.2 push check on 1 December 2026 passed **275 individual cases across 12 files**, including **41 setup-workbook cases**. This is local substitute coverage, separate from the preview.1 native observations.
+
 | Test file | Principal coverage |
 | --- | --- |
 | `core.test.js` | Voucher row planning, dates/cents, literal text, print bounds, text sizing. |
@@ -445,9 +448,11 @@ Use the current test output for release counts; historical counts apply only to 
 | `claim-store.test.js` | Register headers, upserts, authoritative JSON, corrupt/duplicate identities. |
 | `claim-files.test.js` | Folder identity, stable workbooks, staging/publication/cleanup recovery, name collisions, receipt moves. |
 | `pipeline-entry.test.js` | Setup/activation, settings, response extraction, retry fairness, and controller-to-processor scenarios. |
-| `pipeline-export.test.js` | All current-week claimants, no-input skips, Singapore boundary, partial failures, snapshot retention, legacy alias. |
+| `pipeline-export.test.js` | Current/selected-week exports, Singapore boundaries, partial failures, retained manual snapshots, scheduler checkpoints/continuation and scheduled-success deduplication. |
 | `pipeline-folders.test.js` | Parent URL/ID parsing, access preflight, relocation, defaults, move failures/acknowledgements, invalid targets. |
-| `setup-workbook.test.js` | Menu entry points, valid/immutable settings, activation checks, incomplete setup/layout recovery, copy isolation with/without copied properties, reserved-sheet preservation, and readable results. |
+| `claim-recovery.test.js` | Multi-field corrections, rejected-response reservation, historical snapshots, regeneration, cancellation preservation and journal recovery boundaries. |
+| `claim-recovery-adapter.test.js` | Native adapter wiring, receipt-access preflight, missing-source refusal, recovery retries and source availability checks using substitutes. |
+| `setup-workbook.test.js` | Menu entry points, optional currency drafts/cancellation/validation, valid/immutable settings, activation checks, layout recovery, copied bindings, reserved-sheet preservation and readable results. |
 
 Service substitutes are deliberately limited. They do not prove Google authorisation, real form-trigger delivery, upload ownership, concurrent native execution, Sheets layout fidelity, or printed PDF appearance. An API/script-created form response does not establish browser-trigger behaviour.
 
@@ -481,8 +486,8 @@ These stories summarise the accepted scope and current delivery boundaries; they
 | US06 | Finance IC | Default Youth or ask for congregation | The form asks only the relevant questions. | Script Property applied by setup/activation. |
 | US07 | Finance IC | Retry interrupted processing | Saved IDs and numbers are reused. | Manual fair retry batches; cross-service failure limits apply. |
 | US08 | Finance IC | Export every current-week claimant | Nobody with claims is omitted in favour of the latest submitter. | Per-person batch PDFs and no-input skips; native one-claimant path passed, multi-person batch validation pending. |
-| US09 | Finance IC | Add a category after claims have arrived | New expense types can use the same event form without changing past records. | Append-only mappings through KY Categories and Prepare; category-enabled submission/native update acceptance pending. |
-| US10 | Finance IC | Cancel an incorrect claim and arrange a replacement | Active vouchers exclude it while its number, receipt and reason remain traceable. | Permanent reason/time audit and new-number replacements; native menu/abort checked, processing/recovery/PDF acceptance pending. |
+| US09 | Finance IC | Add a category after claims have arrived | New expense types can use the same event form without changing past records. | Append-only mappings through KY Categories and Prepare; initial category-enabled submission checked natively on preview.1, used-form additions still pending. |
+| US10 | Finance IC | Cancel an incorrect claim and arrange a replacement | Active vouchers exclude it while its number, receipt and reason remain traceable. | Reason/time audit, retained receipts and new-number replacements; normal cancellation/retry/regeneration/PDF exclusion checked on preview.1, all-cancelled and interrupted cases pending. |
 
 ### Use cases
 

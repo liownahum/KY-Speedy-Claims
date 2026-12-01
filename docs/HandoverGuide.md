@@ -6,11 +6,11 @@ Use this guide with your technical helper. The [Finance User Guide](UserGuide.md
 
 1. Record the installed version shown in KY Setup, the current event links and the last known good bundle. Resolve or record outstanding claims/recovery work.
 2. Have the technical helper install the reviewed complete program in the **same bound Apps Script project**, using the matching manifest. Keep existing event settings, properties, register and files. Do not start a new event or clear saved IDs to apply an update.
-3. Reopen the workbook and choose **Start / open setup**. If new options conflict with existing content in rows 35–42, move that unrelated content with the technical helper before retrying.
+3. Reopen the workbook and choose **Start / open setup**. If new options conflict with existing content in rows 34–42, move that unrelated content with the technical helper before retrying.
 4. Check the event, form, register and claims-folder links still identify the intended installation. Apply settings with Prepare and check the generated payment/currency choices; earlier claims must retain their information and numbers.
 5. Check submission-trigger ownership and the optional Sunday schedule. Use a separate synthetic event to test the new build, then follow the agreed acceptance plan before collecting real claims.
 
-Existing event copies do not update when the repository or blank distribution template changes. The local 0.3.0-preview.1 implementation is not evidence that it has been installed or validated in Google. Its new features require the [native acceptance run](form-pipeline-test.md#new-feature-native-acceptance).
+Existing event copies do not update when the repository or blank distribution template changes. The 0.3.0-preview.2 currency dialog still needs installation and a native check. Preview.1's [recorded one-account results](live-validation.md#browser-assisted-operations-acceptance--1-december-2026) cover its tested operations only; follow the remaining [native acceptance cases](form-pipeline-test.md#new-feature-native-acceptance) for account/access, timing, longer layouts and recovery boundaries.
 
 ## Hand an existing event to another finance IC
 

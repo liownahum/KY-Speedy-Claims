@@ -1,5 +1,5 @@
 /** Bound-spreadsheet interface. Each copied workbook must own a separate script project. */
-var KY_SETUP_VERSION_ = '0.3.0-preview.1';
+var KY_SETUP_VERSION_ = '0.3.0-preview.2';
 var KY_SETUP_SHEET_ = 'KY Setup';
 var KY_RESULTS_SHEET_ = 'KY Results';
 var KY_CATEGORIES_SHEET_ = 'KY Categories';
@@ -15,6 +15,7 @@ var KY_SETUP_OWNED_PROPERTIES_ = [
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('KY Claims')
     .addItem('Start / open setup', 'initializeClaimSetupWorkbook')
+    .addItem('Set up currency (optional)', 'configureClaimCurrencyEvent')
     .addSeparator()
     .addItem('1. Prepare event / apply settings', 'prepareClaimEvent')
     .addItem('2. Activate form', 'activateClaimEvent')
@@ -174,6 +175,7 @@ function initializeClaimSetupWorkbook() {
       if (sheet && !fresh && sheet.getRange('E1').getValue() !== KY_SETUP_MARKER_) {
         throw new Error('A different worksheet already uses the name KY Setup. Rename that worksheet before continuing.');
       }
+      if (sheet && !fresh) claimSetupCurrencyHeading_(sheet);
       var copied = !fresh && sheet.getRange('E2').getValue() !== book.getId();
       var incomplete = !fresh && sheet.getRange('E4').getValue() !== 'READY';
       if (copied) {
@@ -205,10 +207,10 @@ function initializeClaimSetupWorkbook() {
       }
       claimSetupCategoriesSheet_(book, fresh);
       claimSetupOptions_(sheet, fresh);
-      claimSetupText_(sheet, 'B3', 'Fill the blue cells and the KY Categories tab');
+      claimSetupText_(sheet, 'B3', 'Event settings, categories, then optional currency');
       claimSetupText_(sheet, 'C1', 'KY Claims is the menu at the top, beside Help. Open it to run actions.');
       claimSetupText_(sheet, 'C2', 'Bottom tabs: KY Setup (settings), KY Categories (list), KY Results (results).');
-      claimSetupText_(sheet, 'C3', 'Fill in this event\'s settings and categories, then open the KY Claims menu at the top > 1. Prepare event / apply settings.');
+      claimSetupText_(sheet, 'C3', 'Fill event settings and categories. Use KY Claims > Set up currency (optional), then 1. Prepare event / apply settings.');
       claimSetupText_(sheet, 'B13', 'Top menu: KY Claims > 2. Activate form');
       claimSetupText_(sheet, 'C13', 'Check the claimant form. Use a separate test copy for sample submissions; each submission reserves a receipt number.');
       claimSetupText_(sheet, 'C28', 'Use the KY Claims menu at the top; results and PDF links appear in the KY Results tab below.');
@@ -222,7 +224,7 @@ function initializeClaimSetupWorkbook() {
       sheet.setRowHeight(1, 48);
       properties.setProperty('KY_SETUP_SCRIPT_ID', scriptId);
       book.setActiveSheet(sheet);
-      return { message: fresh ? 'Fill your event settings, then choose Prepare event.' : 'Setup opened. Existing settings and resources retained.' };
+      return { message: fresh ? 'Fill event settings and categories, optionally set up currency, then choose Prepare event.' : 'Setup opened. Existing settings and resources retained.' };
     });
   }, true);
 }
@@ -237,6 +239,42 @@ function claimSetupSettings_(sheet, book) {
   if (values[3] !== true && values[3] !== false) throw new Error('Use the Ask for congregation checkbox.');
   var currency = ClaimCore.currencySettings(sheet.getRange('B35').getValue(), sheet.getRange('B36').getValue());
   return { code: code, title: title, parent: claimParentFolderId_(values[2]), ask: values[3], categories: claimSetupCategories_(book), alternateCurrency: currency.alternateCurrency, exchangeRate: currency.exchangeRate };
+}
+
+function configureClaimCurrencyEvent() {
+  return claimSetupAction_('Set up currency', function (book, sheet) {
+    if (sheet.getRange('E5').getValue() !== 'KY_OPTIONS_V1') throw new Error('Choose Start / open setup to finish the updated settings layout.');
+    var original = sheet.getRange('B35:B36').getValues();
+    var ui = SpreadsheetApp.getUi();
+    var choice = ui.alert('Add an alternate currency?',
+      'SGD is always available.\nYes: enter one alternate currency code, such as IDR, and the finance-proposed exchange rate.\nNo: use SGD only.\nCancel: keep the current setup values.', ui.ButtonSet.YES_NO_CANCEL);
+    if (choice !== ui.Button.YES && choice !== ui.Button.NO) return { status: 'ABORTED' };
+    var currency = { alternateCurrency: '', exchangeRate: '1' };
+    if (choice === ui.Button.YES) {
+      var code = ui.prompt('Alternate currency code', 'Enter one three-letter currency code other than SGD, for example IDR.', ui.ButtonSet.OK_CANCEL);
+      if (code.getSelectedButton() !== ui.Button.OK) return { status: 'ABORTED' };
+      if (!code.getResponseText().trim()) throw new Error('Enter an alternate currency code, for example IDR.');
+      var checkedCode = ClaimCore.currencySettings(code.getResponseText(), '1').alternateCurrency;
+      var rate = ui.prompt('Proposed exchange rate',
+        'Enter how many SGD reimburse 1 ' + checkedCode + '. Use a positive rate with up to six decimal places. Finance supplies this rate; no market rate is fetched.', ui.ButtonSet.OK_CANCEL);
+      if (rate.getSelectedButton() !== ui.Button.OK) return { status: 'ABORTED' };
+      currency = ClaimCore.currencySettings(checkedCode, rate.getResponseText());
+    }
+    var summary = currency.alternateCurrency ?
+      'Currencies: SGD and ' + currency.alternateCurrency + '.\nProposed rate: 1 ' + currency.alternateCurrency + ' = ' + currency.exchangeRate + ' SGD.' :
+      'Use SGD only. The alternate currency code and rate will be cleared from setup.';
+    if (ui.alert('Confirm currency setup', summary + '\n\nSave these setup values? Then choose 1. Prepare event / apply settings to apply them. Recorded claims retain their original currency and rate.', ui.ButtonSet.YES_NO) !== ui.Button.YES) return { status: 'ABORTED' };
+    // Prompts release the Apps Script lock. Recheck the draft and binding before saving.
+    return claimLock_(function () {
+      claimSetupSheet_(book);
+      if (JSON.stringify(sheet.getRange('B35:B36').getValues()) !== JSON.stringify(original)) {
+        throw new Error('Currency setup changed while the prompts were open. Review the current values and try again.');
+      }
+      sheet.getRange('B35:B36').setNumberFormat('@').setValues([[currency.alternateCurrency], [currency.alternateCurrency ? currency.exchangeRate : '']]);
+      book.setActiveSheet(sheet);
+      return { status: 'SAVED', message: 'Currency setup saved. Choose 1. Prepare event / apply settings to apply it.' };
+    });
+  });
 }
 function claimSetupApply_(sheet, book) {
   var settings = claimSetupSettings_(sheet, book);
@@ -398,7 +436,7 @@ function claimSetupAction_(title, callback, initializing) {
   try {
     if (!initializing) sheet = claimSetupSheet_(book);
     var result = callback(book, sheet);
-    book.toast(result && result.status === 'ABORTED' ? title + ' closed. No changes made.' : title + ' complete. See KY Setup / KY Results.', 'KY Claims', 6);
+    book.toast(result && result.status === 'ABORTED' ? title + ' closed. No changes made.' : result && result.message ? result.message : title + ' complete. See KY Setup / KY Results.', 'KY Claims', 6);
     return result;
   } catch (error) {
     var message = String(error.message || error).slice(0, 1500);
@@ -411,8 +449,16 @@ function claimSetupAction_(title, callback, initializing) {
 }
 
 // Append new inputs without moving the established event settings or internal binding.
+function claimSetupCurrencyHeading_(sheet) {
+  var currencyHeading = ['CURRENCY (OPTIONAL)', 'Choose SGD only or add one currency', 'Before preparing: KY Claims > Set up currency (optional). You can also edit B35/B36 directly.'];
+  if (sheet.getRange('A34:C34').getValues()[0].some(function (value, index) { return value !== '' && value !== currencyHeading[index]; })) {
+    throw new Error('Row 34 contains other content. Move that content before opening the updated currency setup.');
+  }
+  return currencyHeading;
+}
 function claimSetupOptions_(sheet, reset) {
   var marker = sheet.getRange('E5').getValue();
+  var currencyHeading = claimSetupCurrencyHeading_(sheet);
   if (!reset && marker !== 'KY_OPTIONS_V1' && marker !== 'KY_OPTIONS_BUILDING' && sheet.getRange('A35:C42').getValues().some(function (row) {
     return row.some(function (value) { return value !== ''; });
   })) throw new Error('Rows 35–42 contain other content. Move that content before opening the updated setup.');
@@ -420,7 +466,7 @@ function claimSetupOptions_(sheet, reset) {
     var config = claimConfig_(false) || {};
     sheet.getRange('E5').setValue('KY_OPTIONS_BUILDING');
     sheet.getRange('A35:C42').setValues([
-      ['Alternate currency (optional)', config.alternateCurrency || '', 'Three-letter code, for example MYR. Leave blank for SGD only. Apply with Prepare event.'],
+      ['Alternate currency (optional)', config.alternateCurrency || '', 'Three-letter code, for example IDR. Leave blank for SGD only. Apply with Prepare event.'],
       ['SGD for 1 alternate unit', config.exchangeRate || '', 'Example: 0.30 means 1 MYR = 0.30 SGD. Each claim retains its original rate.'],
       ['WEEKLY PDF SCHEDULE', '', 'Optional. Apply using KY Claims > Apply weekly export schedule.'],
       ['Enable Sunday exports?', false, 'Off by default. Exports are snapshots; later Sunday claims need a manual re-export.'],
@@ -437,6 +483,8 @@ function claimSetupOptions_(sheet, reset) {
     sheet.setRowHeights(35, 8, 56);
     sheet.getRange('E5').setValue('KY_OPTIONS_V1');
   }
+  sheet.getRange('A34:C34').setValues([currencyHeading]).setFontFamily('Arial').setFontSize(11).setWrap(true).setVerticalAlignment('top').setBackground('#17365d').setFontColor('#ffffff').setFontWeight('bold');
+  sheet.setRowHeight(34, 56);
   claimSetupText_(sheet, 'C29', 'Current or selected Singapore submission week. Every manual export creates a separate PDF snapshot.');
 }
 function claimSetupExportSummary_(book, summary) {

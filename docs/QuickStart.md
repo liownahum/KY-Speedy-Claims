@@ -1,6 +1,6 @@
 # Quick start for a finance IC
 
-Use this checklist with the [Finance User Guide](UserGuide.md), which is the main reference. The 0.3.0-preview.1 features require the matching reviewed program in your copy; updating a guide or blank template does not update an existing event.
+Use this checklist with the [Finance User Guide](UserGuide.md), which is the main reference. The 0.3.0-preview.2 features require the matching reviewed program in your copy; updating a guide or blank template does not update an existing event.
 
 ## Before you copy
 
@@ -12,9 +12,9 @@ Make a separate test event with fictional details and sample receipts before col
 
 1. Make your own copy of the blank template in desktop Google Sheets. Use the account that will operate the event.
 2. Choose **KY Claims → Start / open setup**. KY Claims is a top menu beside Help, not a bottom worksheet tab. Complete Google's permission review and rerun the action if requested.
-3. In **KY Setup**, fill the blue event cells. Event code/title become fixed after preparation. Optionally set **Alternate currency** in B35 and **SGD for 1 alternate unit** in B36. Leave the alternate code blank for SGD only.
+3. In **KY Setup**, fill the blue event cells. Event code/title become fixed after preparation. Choose **KY Claims → Set up currency (optional)**: **No** for SGD only, or **Yes** to enter one alternate code such as **IDR** and your proposed finance rate as **SGD for 1 alternate unit**. Review and confirm the draft in B35/B36. Cancel keeps previous values; skipping this step with a blank alternate code defaults to SGD only.
 4. In **KY Categories**, enter names and unique single letters from row 6. Leave the list blank only for an event without categories.
-5. Choose **KY Claims → 1. Prepare event / apply settings**. Success means the event links appear and the next step asks you to check the form. If interrupted, fix the message and run Prepare again in this same copy; keep existing resources.
+5. Choose **KY Claims → 1. Prepare event / apply settings** to apply the draft currency choice and other settings. Success means the event links appear and the next step asks you to check the form. If interrupted, fix the message and run Prepare again in this same copy; keep existing resources.
 6. Open **Form editor**. Add exactly one **Receipt** file-upload question: Required, maximum one file, Image/PDF, suitable size limit. Set email collection to **Verified**, allow repeat responses and check responder access. Check the generated Payment method, Currency and category choices.
 7. Tick the two manual-check boxes in KY Setup after checking those settings. Choose **KY Claims → 2. Activate form**. Success means Stage shows **Accepting submissions**.
 8. Open **Claimant form** and check the title, questions and access. Share this respondent link with the [Claimant Guide](ClaimantGuide.md); keep finance links restricted.

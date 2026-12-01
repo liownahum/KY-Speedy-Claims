@@ -1,6 +1,6 @@
 # Test before public rollout
 
-Use this manual acceptance suite for **0.3.0-preview.1** with the [test results sheet](RolloutTestResults.md). It tests the real Google Form, Drive files, weekly spreadsheets and printed PDFs. The automated suite is a separate check; its passing results do not mark these cases PASS.
+Use this manual acceptance suite for **0.3.0-preview.2** with the [test results sheet](RolloutTestResults.md). It tests the real Google Form, Drive files, weekly spreadsheets and printed PDFs. The automated suite is a separate check; its passing results do not mark these cases PASS.
 
 **Start here:** ask the maintainer to install the matching preview in a blank test template, follow the [Quick Start](QuickStart.md), then run **M01–M16 in order**. Run the remaining cases in the separate copies described below. Keep the main test event for the Sunday and following-week checks. No manual Google result in this pack has been completed on your behalf.
 
@@ -46,7 +46,7 @@ These are active voucher totals. Cancelled amounts remain in the register for hi
 
 Follow [Quick Start](QuickStart.md) to copy the matching blank test template. Open **KY Claims → Start / open setup**.
 
-**Pass:** version is 0.3.0-preview.1; KY Claims is a top menu; KY Setup, KY Categories and KY Results are bottom tabs. Event links are blank before preparation. Currency/schedule inputs exist, Sunday exports are off, and opening setup again preserves entered settings and unrelated notes/tabs. The blank distribution master stays blank.
+**Pass:** version is 0.3.0-preview.2; KY Claims is a top menu; KY Setup, KY Categories and KY Results are bottom tabs. Event links are blank before preparation. Currency/schedule inputs exist, Sunday exports are off, and opening setup again preserves entered settings and unrelated notes/tabs. The blank distribution master stays blank.
 
 ### M02 — Reject invalid settings before creating an event
 
@@ -144,7 +144,7 @@ Each case below has its own event/code or a clearly recorded baseline. Do not ad
 
 | ID | What to do | Pass conditions |
 | --- | --- | --- |
-| M17 | Prepare an SGD-only event with blank alternate code. Submit one valid SGD claim. | Currency offers SGD only; amounts/totals are unchanged. Unsupported currencies cannot silently become SGD. |
+| M17 | In a separate copy use **Set up currency (optional)** and choose No, review and confirm, then Prepare. Submit SGD2.50. Reopen the currency step, choose Yes and enter IDR with the illustrative rate0.00008, review, confirm and Prepare. Submit IDR100000 with the same weekly header and a fresh synthetic receipt. Separately cancel at the choice/code/rate prompts and decline confirmation; try invalid code/rate, recording draft cells before/after. | New events default to SGD only even if the step is skipped. No gives SGD only; Yes adds IDR after Prepare, with SGD8.00 for the IDR claim and combined10.50. Saved drafts alone do not change the form; Cancel/decline/invalid input preserve both existing cells and event settings. No extra resources, triggers or receipt numbers from the setup dialog. Existing claims keep their rate snapshots. |
 | M18 | Prepare an event with a blank category list; submit normally. In that already-used event try adding its first category list. | No category/receipt-type collection for the original no-category mode; enabling categories after use stops for migration review, preserving its form/records. |
 | M19 | In an event already using categories and with a saved claim, append **Transport / T**, then Prepare and submit using Transport. Try renaming/removing an older mapping and restore it afterwards. | Same form gains the new choice, old snapshots remain; changing/removing active mappings refuses. Editing the dropdown alone is not the supported update path. |
 | M20 | Before activation enable Ask for congregation, Prepare and inspect available choices. Submit under each intended mode in separate copies; compare the off/default mode. | On: required supported choice is retained; off: Youth is used without asking. Correct congregation appears in sheet/PDF. |

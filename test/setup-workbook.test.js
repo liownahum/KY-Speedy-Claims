@@ -42,13 +42,17 @@ function environment() {
   book.toast = (message, title) => effects.push(['toast', title, message]);
   const menu = { addItem(label, handler) { menus.push([label,handler]); return this; }, addSeparator() {return this;}, addToUi() {return this;} };
   const ui = {
-    createMenu: () => menu, Button: { OK: 'OK', YES: 'YES' }, ButtonSet: { OK_CANCEL: 'OK_CANCEL', YES_NO: 'YES_NO' },
+    createMenu: () => menu, Button: { OK: 'OK', YES: 'YES', NO: 'NO', CANCEL: 'CANCEL' }, ButtonSet: { OK_CANCEL: 'OK_CANCEL', YES_NO: 'YES_NO', YES_NO_CANCEL: 'YES_NO_CANCEL' },
     prompt(...args) {
       assert.equal(env.locked, false, 'prompts must never hold the lock'); env.prompts.push(args);
       const reply = env.replies.shift();
       return { getSelectedButton: () => reply.button, getResponseText: () => reply.text };
     },
-    alert(...args) { assert.equal(env.locked, false); env.alerts.push(args); return env.confirm || 'NO'; }
+    alert(...args) {
+      assert.equal(env.locked, false); env.alerts.push(args);
+      if (env.onAlert) env.onAlert(args);
+      return env.confirms && env.confirms.length ? env.confirms.shift() : env.confirm || 'NO';
+    }
   };
   const context = vm.createContext({
     ClaimCore: require('../src/ClaimCore.js'),
@@ -97,7 +101,7 @@ function environment() {
 
 test('opening adds menu actions without creating resources or configuration',()=>{
   const env=environment();env.context.onOpen();
-  assert.deepEqual(env.menus.map(item=>item[1]),['initializeClaimSetupWorkbook','prepareClaimEvent','activateClaimEvent','refreshClaimSetup','retryClaimEvent','cancelClaimEvent','correctClaimEvent','regenerateClaimEvent','retryClaimRecoveryEvent','exportClaimEvent','exportPreviousClaimEvent','scheduleClaimEvent']);
+  assert.deepEqual(env.menus.map(item=>item[1]),['initializeClaimSetupWorkbook','configureClaimCurrencyEvent','prepareClaimEvent','activateClaimEvent','refreshClaimSetup','retryClaimEvent','cancelClaimEvent','correctClaimEvent','regenerateClaimEvent','retryClaimRecoveryEvent','exportClaimEvent','exportPreviousClaimEvent','scheduleClaimEvent']);
   assert.equal(env.properties.size,0);assert.equal(env.book.sheets.size,0);assert.equal(env.effects.length,0);
 });
 test('initialisation is repeatable and retains edited settings and unrelated tabs',()=>{
@@ -149,7 +153,7 @@ test('an interrupted preparation cannot be activated until preparation finishes'
 test('copied workbooks cannot prepare, retry, export or use inherited core configuration before initialisation',()=>{
   const env=environment();env.init();env.settings();env.context.prepareClaimEvent();
   env.book.id='book-B';env.scriptId='script-B';
-  for(const action of ['prepareClaimEvent','retryClaimEvent','cancelClaimEvent','correctClaimEvent','regenerateClaimEvent','retryClaimRecoveryEvent','exportClaimEvent','exportPreviousClaimEvent','scheduleClaimEvent']) assert.equal(env.context[action]().status,'ERROR');
+  for(const action of ['configureClaimCurrencyEvent','prepareClaimEvent','retryClaimEvent','cancelClaimEvent','correctClaimEvent','regenerateClaimEvent','retryClaimRecoveryEvent','exportClaimEvent','exportPreviousClaimEvent','scheduleClaimEvent']) assert.equal(env.context[action]().status,'ERROR');
   assert.throws(()=>env.context.claimConfig_(false),/copied setup workbook/);
   assert.equal(env.effects.filter(call=>['prepare','retry','export'].includes(call[0])).length,1);
 });
@@ -342,6 +346,97 @@ test('alternate currency validation happens before preparation and rate is saved
   assert.notEqual(env.context.prepareClaimEvent().status,'ERROR');
   assert.equal(env.properties.get('PIPELINE_ALTERNATE_CURRENCY'),'MYR');
   assert.equal(env.properties.get('PIPELINE_EXCHANGE_RATE'),'0.3');
+});
+test('optional currency setup saves a confirmed IDR draft before event details without preparing resources',()=>{
+  const env=environment();env.init();const properties=[...env.properties];
+  assert.equal(env.sheet().getRange('B35').getValue(),'');
+  assert.equal(env.sheet().getRange('B36').getValue(),'');
+  env.confirms=['YES','YES'];env.replies=[{button:'OK',text:' idr '},{button:'OK',text:'0.000080'}];
+  const result=env.context.configureClaimCurrencyEvent();
+  assert.equal(result.status,'SAVED');
+  assert.equal(env.sheet().getRange('B35').getValue(),'IDR');
+  assert.equal(env.sheet().getRange('B36').getValue(),'0.00008');
+  assert.deepEqual([...env.properties],properties);
+  assert.equal(env.effects.some(call=>['prepare','activate'].includes(call[0])),false);
+  assert.match(env.alerts[1][1],/1 IDR = 0\.00008 SGD/);
+  assert.match(env.effects.at(-1)[2],/Prepare event/);
+  env.settings();env.context.prepareClaimEvent();
+  assert.equal(env.properties.get('PIPELINE_ALTERNATE_CURRENCY'),'IDR');
+  assert.equal(env.properties.get('PIPELINE_EXCHANGE_RATE'),'0.00008');
+});
+test('SGD-only choice clears only the draft until Prepare applies it',()=>{
+  const env=environment();env.init();env.settings();
+  env.sheet().getRange('B35:B36').setValues([['MYR'],['0.3']]);env.context.prepareClaimEvent();
+  const properties=[...env.properties];const preparations=env.effects.filter(call=>call[0]==='prepare').length;
+  env.confirms=['NO','YES'];
+  assert.equal(env.context.configureClaimCurrencyEvent().status,'SAVED');
+  assert.equal(env.sheet().getRange('B35').getValue(),'');assert.equal(env.sheet().getRange('B36').getValue(),'');
+  assert.deepEqual([...env.properties],properties);assert.equal(env.prompts.length,0);
+  assert.equal(env.effects.filter(call=>call[0]==='prepare').length,preparations);
+  assert.match(env.alerts[1][1],/Use SGD only/);
+  env.context.prepareClaimEvent();
+  assert.equal(env.properties.get('PIPELINE_ALTERNATE_CURRENCY'),'');assert.equal(env.properties.get('PIPELINE_EXCHANGE_RATE'),'1');
+});
+test('cancelling any currency setup prompt or declining either preview preserves draft and properties',()=>{
+  const cases=[
+    {confirms:['CANCEL'],replies:[]},
+    {confirms:['YES'],replies:[{button:'CANCEL',text:''}]},
+    {confirms:['YES'],replies:[{button:'OK',text:'IDR'},{button:'CANCEL',text:''}]},
+    {confirms:['YES','NO'],replies:[{button:'OK',text:'IDR'},{button:'OK',text:'0.00008'}]},
+    {confirms:['NO','NO'],replies:[]}
+  ];
+  for(const choice of cases){
+    const env=environment();env.init();env.sheet().getRange('B35:B36').setValues([['MYR'],['0.3']]);
+    const properties=[...env.properties];env.confirms=choice.confirms;env.replies=choice.replies;
+    assert.equal(env.context.configureClaimCurrencyEvent().status,'ABORTED');
+    assert.equal(env.sheet().getRange('B35').getValue(),'MYR');assert.equal(env.sheet().getRange('B36').getValue(),'0.3');
+    assert.deepEqual([...env.properties],properties);
+    assert.equal(env.effects.some(call=>call[0]==='prepare'),false);
+  }
+});
+test('invalid currency codes and rates never save a partial draft',()=>{
+  const cases=[
+    ...['','SGD','IDR1','RUPIAH'].map(code=>[{button:'OK',text:code}]),
+    ...['','0','-1','1e-4','0.1234567'].map(rate=>[{button:'OK',text:'IDR'},{button:'OK',text:rate}])
+  ];
+  for(const replies of cases){
+    const env=environment();env.init();env.sheet().getRange('B35:B36').setValues([['MYR'],['0.3']]);
+    const properties=[...env.properties];env.confirms=['YES'];env.replies=replies;
+    assert.equal(env.context.configureClaimCurrencyEvent().status,'ERROR');
+    assert.equal(env.sheet().getRange('B35').getValue(),'MYR');assert.equal(env.sheet().getRange('B36').getValue(),'0.3');
+    assert.deepEqual([...env.properties],properties);
+    assert.equal(env.alerts.length,1);assert.equal(env.effects.some(call=>call[0]==='prepare'),false);
+  }
+});
+test('currency setup refuses stale draft values and a changed workbook binding after confirmation',()=>{
+  for(const bindingChanged of [false,true]){
+    const env=environment();env.init();env.sheet().getRange('B35:B36').setValues([['MYR'],['0.3']]);
+    env.confirms=['YES','YES'];env.replies=[{button:'OK',text:'IDR'},{button:'OK',text:'0.00008'}];
+    env.onAlert=args=>{if(args[0]==='Confirm currency setup')env.sheet().getRange(bindingChanged?'E3':'B36').setValue(bindingChanged?'other-script':'0.4');};
+    const result=env.context.configureClaimCurrencyEvent();
+    assert.equal(result.status,'ERROR');assert.match(result.error,bindingChanged?/copy/:/changed while/);
+    assert.equal(env.sheet().getRange('B35').getValue(),'MYR');assert.equal(env.sheet().getRange('B36').getValue(),bindingChanged?'0.3':'0.4');
+    assert.equal(env.properties.has('PIPELINE_ALTERNATE_CURRENCY'),false);assert.equal(env.locked,false);
+  }
+});
+test('currency heading upgrade preserves prior option inputs and schedule settings',()=>{
+  const env=environment();env.init();env.sheet().getRange('A34:C34').clearContent();
+  env.sheet().getRange('B35:B36').setValues([['IDR'],['0.00008']]);env.sheet().getRange('B38:B39').setValues([[true],[21]]);
+  assert.notEqual(env.init().status,'ERROR');
+  assert.equal(env.sheet().getRange('A34').getValue(),'CURRENCY (OPTIONAL)');
+  assert.equal(env.sheet().getRange('B35').getValue(),'IDR');assert.equal(env.sheet().getRange('B36').getValue(),'0.00008');
+  assert.equal(env.sheet().getRange('B38').getValue(),true);assert.equal(env.sheet().getRange('B39').getValue(),21);
+  assert.match(env.sheet().getRange('C3').getValue(),/Set up currency \(optional\)/);
+});
+test('foreign row34 notes block reopening and copied reset before inputs or inherited properties change',()=>{
+  for(const copied of [false,true]){
+    const env=environment();env.init();env.settings();env.context.prepareClaimEvent();
+    env.sheet().getRange('C34').setValue('Keep this finance note');const properties=[...env.properties];
+    if(copied){env.book.id='book-B';env.scriptId='script-B';}
+    assert.match(env.init().error,/Row 34 contains other content/);
+    assert.deepEqual([...env.properties],properties);assert.equal(env.sheet().getRange('B5').getValue(),'CAMP26');
+    assert.equal(env.sheet().getRange('C34').getValue(),'Keep this finance note');
+  }
 });
 test('previous-week export rejects an unavailable date and cancellation causes no export',()=>{
   const env=environment();env.init();env.settings();env.context.getClaimExportWeeks=()=>['2026-11-02'];

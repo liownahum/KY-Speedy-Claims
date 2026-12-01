@@ -120,7 +120,7 @@ A private synthetic preview workbook was copied from the template. Its first set
 These confirmations do not validate the complete claims workflow. Still outstanding:
 
 - Multi-person batch PDF export, skipping people with no current-week claims, and per-person failure isolation.
-- Category-enabled form creation, category/receipt-type submission and saved results in Google, plus the external finance-tracker integration once its layout is available.
+- Adding categories to an already-used form, plus the external finance-tracker integration once its layout is available. Initial category-enabled submission was subsequently exercised in the 1 December run below.
 - Receipt-upload ownership and permissions across accounts, plus independent installations under another account and copies of already-configured controllers.
 - Recovery at additional failure boundaries, including timeouts and uncertain acknowledgements; the missing-template case above is narrower evidence.
 - Native week-boundary evidence, including Monday midnight in Singapore and reuse across different weeks.
@@ -132,6 +132,43 @@ These confirmations do not validate the complete claims workflow. Still outstand
 Each future PDF still requires its own print review; `needsPrintReview: true` remains intentional. The larger setup/account milestone remains open until the second-account and form-upload checks are completed.
 
 
-## 1 December 2026 — new local preview, native acceptance pending
+## 1 December 2026 — operations and recovery preview
 
-`0.3.0-preview.1` is a local implementation; the Google blank template and earlier native results still refer to the earlier recorded builds. Local regression tests cover currency/payment, selected-week exports, schedule checkpoints, correction/regeneration interruptions and padded signature rows. The user clarified that the bottoms of **Prepared by** and **Payment approved by** were clipped. The renderer now gives that shared row sufficient font-based vertical padding in local fixtures, without altering the official source template, labels or row positions. This does **not** constitute visual confirmation of the exported Google PDF. Run the [new-feature native acceptance](form-pipeline-test.md#new-feature-native-acceptance) before relying on the new features in an operating event. No new Google permissions were added and no Google resources were modified this turn.
+At implementation time, `0.3.0-preview.1` had local regression coverage for currency/payment, selected-week exports, schedule checkpoints, correction/regeneration interruptions and padded signature rows. The user clarified that the bottoms of **Prepared by** and **Payment approved by** were clipped. The renderer gives that shared row font-based vertical padding, without altering the official source template, labels or row positions. The native run below subsequently checked short exported PDFs. The distribution blank template remains on its earlier build; updating GitHub does not update that template or existing installations.
+
+## Browser-assisted operations acceptance — 1 December 2026
+
+The user authorised browser-assisted testing and personally completed Google's permission review. A separate private synthetic controller copy received the reviewed build; the distribution template and official voucher master were not changed. All claimant names, payment text and expense content were fictional. One real signed-in account supplied collected identity throughout, so this is one claimant, not several identities created by changing names.
+
+- Source commit: `11eef53e57984cfd6b1b3c29eec45d9b752c889d`; version `0.3.0-preview.1`.
+- Installed source fingerprint: `de9ba90907e788512f608c4f1159357f9d12f5900ae210176a953ba1fbafa277`.
+- Code.gs editor readback matched all 163,084 characters. Manifest JSON matched the supplied manifest and retained the original five scopes. No operator-identity permission was added.
+- Event `UAT261201A`; genuine submission week `2026-11-30`; Games/G and Hospitality/H; congregation collection off (Youth); MYR initially 0.30, then 0.40 SGD per unit.
+- Private Google links are kept in the local ignored results artifact, not this public record. No collected account email, raw response ranges or receipt images are included here.
+
+| Check | Native observation | Limit |
+| --- | --- | --- |
+| Setup validation | Invalid code, missing alternate rate and duplicate category letter were rejected before event links were created; valid preparation succeeded. | One new installation under the operating account. |
+| Activation and form | Activation before the manual checks refused. Required one-file Image/PDF upload, Verified email, repeated responses and restricted owner-only audience were inspected; activation and actual browser-trigger delivery worked. | Does not establish access for another respondent or IC. |
+| Numbering and grouping | SGD 12.50, SGD 7.25 and MYR 50 received numbers 1, 2 and 3 and reached DONE in the same weekly workbook. Older purchase dates did not change their submission week. | The plan's second-account C3 was omitted. |
+| Currency rate change | Receipt 3 retained MYR 50 × 0.30 = SGD 15. Later receipt 4 used MYR 10 × 0.40 = SGD 4. The actual four-row voucher total was 38.75. | Not the delayed-unreserved-response history test. |
+| Historical-rate correction | Preview and applied record changed receipt 3 from MYR 50 to 60 at its original 0.30 rate, producing SGD 18. Same reference; four active rows/41.75. Stored correction entries retained before/after amounts, reason and UTC time. | Normal completed correction; no injected interruption. |
+| Shared header correction | Name, payment details and method changed consistently on all four active claims; all returned to DONE, preserving amounts and numbers. The new PDF crossed out PayNow. An earlier PayNow PDF crossed out Bank A/c. | Both payment states belong to one claimant at different times. |
+| Cancellation | Receipt 2 became CANCELLED, retaining number and receipt. Reason/time, Not recorded actor and UPDATED voucher repair were visible. Active voucher became three rows/34.50; later retry/regeneration did not revive it. | No all-cancelled week or interrupted cancellation in this build's native run. |
+| Rejected-response repair | A real browser response with amount 0 and invalid date remained unrecorded and was listed with a validation error. Correcting both fields together allocated number 5 once, reached DONE, and produced four active rows/35.50. | Raw output-sheet cells and State JSON were not edited. |
+| Aborted actions and completed retry | Review/cancellation inputs were cancelled; a rebuild preview was declined. A declined rebuild left business rows unchanged. Retry reported no pending responses and preserved all five numbers, statuses and receipt/workbook links. | Does not exercise interrupted-recovery retry. |
+| Whole-person regeneration | Replacement folder/workbook and distinct receipt-copy links were created. All five receipt files, including cancelled number 2, were listed by number. Numbers, cancellation, correction entries and four active rows/35.50 survived. Old and replacement folders remained visible; the original PDF still opened with its earlier 12.50 contents. | One genuine week; missing-source and interrupted-rebuild cases remain untested. |
+| Manual export and week selector | Current-week and selected-recorded-week exports each produced fresh PDF links for four rows/35.50. The replacement folder contained both separate manual snapshots. Original earlier PDF remained unchanged. | Selecting the current recorded week does not prove a genuinely previous-week export. |
+| Signature clipping | Native one-row and four-row, one-page PDFs were visually inspected. Prepared by, Payment approved by, Verified by, totals and final claim text were visible without clipped bottoms. | No physical print, 30/31-row or multipage/page-boundary acceptance. |
+| Schedule configuration | Google showed one onClaimFormSubmit trigger and one exportScheduledClaimVouchers trigger. Edit view showed Every Sunday, 8–9 pm, GMT+08:00. Reapplying retained one weekly trigger. Disabling removed it and left the submission trigger. | No real Sunday execution, scheduled deduplication or continuation run was observed. |
+| Cleanup | Responder page explicitly reported no longer accepting responses. Schedule input/status were FALSE/Automatic exports disabled; Google showed only the submission trigger. | Test files were retained for review, not published. |
+
+Local receipt transfer repeatedly stalled. C1 used an image and C2 a PDF; subsequent test responses used fresh copies of those known synthetic receipts through the Forms My Drive picker. Their printed fixture amounts can differ from the later form input. This tests receipt copying/routing and the entered currency amounts, not OCR or receipt-content matching.
+
+No source fix was needed for the completed native paths. This run does not approve public rollout. The [37-case plan](RolloutTestPlan.md) still requires independent-account/multi-person and concurrency evidence, genuine Sunday/week transitions, longer PDFs, configuration variants, missing-source preflight and additional recovery/failure boundaries. The known 400px text-height guard remains. The unexecuted [results template](RolloutTestResults.md) intentionally remains a blank reusable template.
+
+## Optional currency dialog — preview.2 source checks
+
+The subsequent `0.3.0-preview.2` source adds **Set up currency (optional)** before Prepare, with an SGD-only choice or an alternate code/proposed finance rate and confirmation. Source fingerprint: `c02e9d9a972cfc02a727b04004dcd4c34f0fa407fc499697b13c8d50dd5249e3`; installer Code.gs is 167,076 characters. Local checks passed 275 individual tests across 12 files, including 41 setup cases, plus syntax/manifest/docs checks and all three bundle modes. The manifest and conversion rules are unchanged.
+
+This dialog has not been installed or exercised in Google. Preview.1 results above retain their original build attribution. Use [M17](RolloutTestPlan.md#isolated-cases--separate-disposable-copies) for SGD-only, IDR/small-rate, cancellation and draft/application checks after installing the matching program. Repository publication does not update the distribution template, existing events or the closed synthetic test event.
