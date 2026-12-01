@@ -106,6 +106,16 @@ var VoucherRenderer = (function () {
     sheet.getRange('C8').setValue(VoucherCore.literal(plan.fullName));
     sheet.getRange('G8:H8').merge().setWrap(true);
     sheet.getRange('G8').setValue(VoucherCore.literal(plan.paymentDetails));
+    if (plan.paymentType) {
+      var label = sheet.getRange('F8').getDisplayValue();
+      var unchosen = plan.paymentType === 'PayNow' ? 'Bank A/c' : 'PayNow';
+      var offset = label.indexOf(unchosen);
+      if (offset < 0) throw new Error('Payment label cannot be formatted; review the template.');
+      var plain = SpreadsheetApp.newTextStyle().setStrikethrough(false).build();
+      var strike = SpreadsheetApp.newTextStyle().setStrikethrough(true).build();
+      sheet.getRange('F8').setRichTextValue(SpreadsheetApp.newRichTextValue().setText(label)
+        .setTextStyle(plain).setTextStyle(offset, offset + unchosen.length, strike).build());
+    }
     sheet.setRowHeight(8, headerHeight);
     rowHeights.forEach(function (height, index) { sheet.setRowHeight(11 + index, height); });
     sheet.getRange('H6').setValue(plan.dateSerial).setNumberFormat('dd mmm yyyy');
@@ -116,6 +126,17 @@ var VoucherRenderer = (function () {
     sheet.setRowHeight(4, Math.max(sheet.getRowHeight(4), titleHeight(sheet, 'B4')));
     // Repeating the full frozen header with a bounded print range duplicated it
     // in the user's one-claim PDF. Keep the prototype header in the content only.
+    // Imported footer rows can be shorter than the label font, even when the
+    // input rows fit. Preserve positions/range and give every populated footer
+    // row the same conservative vertical padding used for wrapped inputs.
+    for (var footerRow = plan.totalRow; footerRow <= plan.lastPrintRow; footerRow += 1) {
+      var footerHeight = sheet.getRowHeight(footerRow);
+      for (var footerCol = 2; footerCol <= 8; footerCol += 1) {
+        var cell = sheet.getRange(footerRow, footerCol);
+        if (cell.getDisplayValue()) footerHeight = Math.max(footerHeight, 12 + Math.ceil(cell.getFontSize() * 4 / 3 * 1.4));
+      }
+      sheet.setRowHeight(footerRow, footerHeight);
+    }
     sheet.setFrozenRows(0);
     SpreadsheetApp.flush();
     var actualTotal = sheet.getRange(plan.totalRow, 8).getValue();

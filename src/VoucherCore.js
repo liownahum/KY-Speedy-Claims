@@ -29,6 +29,8 @@ var VoucherCore = (function () {
     if (!payload || typeof payload !== 'object') throw new Error('Voucher data is required.');
     var fullName = requiredText(payload.fullName, 'Full name');
     var paymentDetails = requiredText(payload.paymentDetails, 'Payment details');
+    var paymentType = payload.paymentType || '';
+    if (['', 'PayNow', 'Bank account'].indexOf(paymentType) === -1) throw new Error('Unsupported payment method.');
     var voucherDate = dateSerial(payload.voucherDate);
     var eventTitle = requiredText(payload.eventTitle, 'Event title');
     if (!Array.isArray(payload.claims) || payload.claims.length === 0) {
@@ -63,6 +65,7 @@ var VoucherCore = (function () {
     return {
       fullName: fullName,
       paymentDetails: paymentDetails,
+      paymentType: paymentType,
       dateSerial: voucherDate,
       rows: rows,
       descriptions: descriptions,
@@ -104,7 +107,7 @@ var VoucherCore = (function () {
     var lines = text.split(/\r?\n/).reduce(function (sum, line) {
       return sum + Math.max(1, Math.ceil(Array.from(line).length / columns));
     }, 0);
-    var height = Math.max(minimumPx, 8 + lines * Math.ceil(fontSize * 4 / 3 * 1.4));
+    var height = Math.max(minimumPx, 12 + lines * Math.ceil(fontSize * 4 / 3 * 1.4));
     if (height > 400) {
       throw new Error('Text needs an oversized row; review the description or name before exporting.');
     }
@@ -120,7 +123,7 @@ var VoucherCore = (function () {
       scale: 2, // Fit width; do not force an arbitrarily long voucher onto one page.
       sheetnames: false, printtitle: false, gridlines: false, fzr: false,
       pagenum: 'UNDEFINED', attachment: true,
-      top_margin: 0.25, bottom_margin: 0.25, left_margin: 0.25, right_margin: 0.25,
+      top_margin: 0.25, bottom_margin: 0.4, left_margin: 0.25, right_margin: 0.25,
       r1: 1, c1: 1, r2: lastPrintRow, c2: 8
     };
     return Object.keys(settings).map(function (key) {

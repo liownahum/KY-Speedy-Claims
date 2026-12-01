@@ -4,9 +4,14 @@ var ClaimProcessor = (function () {
   function process(input, config, store, ports) {
     var records = store.records();
     var record = records.find(function (item) { return item.id === input.id; });
+    if (record && record.correctionPending) throw new Error('A reviewed correction is pending. Use Retry recovery before ordinary submission retries.');
     if (record && (record.status === 'DONE' || record.status === 'CANCELLED')) return record;
     if (!record) {
       var normalized = ClaimCore.normalize(input, config);
+      var pendingPerson = store.getMeta && store.getMeta('RecoveryPeople', normalized.personKey);
+      if (pendingPerson && pendingPerson.pending) throw new Error('This claimant has pending regeneration. Retry recovery before processing new submissions.');
+      var pendingWeek = store.getMeta && store.getMeta('Weeks', ClaimCore.weekKey(normalized));
+      if (pendingWeek && pendingWeek.recoveryPending) throw new Error('This claimant/week has pending recovery. Retry recovery before processing new submissions.');
       if (records.some(function (item) { return item.payload.receiptFileId === normalized.payload.receiptFileId; })) {
         throw new Error('This uploaded receipt file is already linked to a different submission.');
       }
@@ -16,6 +21,10 @@ var ClaimProcessor = (function () {
       record.reference = config.eventCode + '-' + String(record.receiptNumber).padStart(6, '0');
       store.saveRecord(record); // Persist number and response ID before any Drive side effects.
     }
+    var recoveryPerson = store.getMeta && store.getMeta('RecoveryPeople', record.personKey);
+    if (recoveryPerson && recoveryPerson.pending) throw new Error('This claimant has pending regeneration. Use Retry recovery.');
+    var recoveryWeek = store.getMeta && store.getMeta('Weeks', ClaimCore.weekKey(record));
+    if (recoveryWeek && recoveryWeek.recoveryPending) throw new Error('This claimant/week has pending recovery. Use Retry recovery.');
     try {
       var person = ports.ensurePerson(record);
       var week = ports.ensureWeek(record, person);
@@ -38,6 +47,11 @@ var ClaimProcessor = (function () {
   function cancel(id, reason, actor, config, store, ports) {
     var record = store.records().find(function (item) { return item.id === id; });
     if (!record) throw new Error('Claim not found in this event.');
+    if (record.correctionPending) throw new Error('Finish the pending correction before cancelling this claim.');
+    var recoveryPerson = store.getMeta && store.getMeta('RecoveryPeople', record.personKey);
+    if (recoveryPerson && recoveryPerson.pending) throw new Error('This claimant has pending regeneration. Use Retry recovery.');
+    var recoveryWeek = store.getMeta && store.getMeta('Weeks', ClaimCore.weekKey(record));
+    if (recoveryWeek && recoveryWeek.recoveryPending) throw new Error('Finish pending recovery before cancelling a claim in this week.');
     if (record.status !== 'CANCELLED') {
       if (typeof reason !== 'string' || !reason.trim() || reason.trim().length > 500) {
         throw new Error('Enter a cancellation reason of 1 to 500 characters.');

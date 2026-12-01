@@ -6,7 +6,7 @@ const vm = require('node:vm');
 
 function environment() {
   const properties = new Map(); const calls = []; const items = []; const triggers = [];
-  let next = 1; let destination = null;
+  let next = 1; let destination = null; let now = '2026-11-12T00:00:00Z';
   function newItem(type) {
     const item = { id: next++, title: '', type, required: false,
       getId() { return this.id; }, getType() { return { toString: () => type }; },
@@ -17,9 +17,15 @@ function environment() {
   }
   function generic(item) {
     if (!item) return null;
-    return { getId: () => item.id, getTitle: () => item.title, getType: () => item.getType(), asTextItem: () => item, asListItem: () => item };
+    return { getId: () => item.id, getTitle: () => item.title, getHelpText: () => item.help || '', getType: () => item.getType(),
+      setTitle: text => { item.setTitle(text); return generic(item); }, setHelpText: text => { item.setHelpText(text); return generic(item); },
+      asTextItem: () => item, asListItem: () => item };
   }
   const form = {
+    title: '', description: '', confirmation: '',
+    getTitle() { return this.title; }, setTitle(value) { this.title = value; return this; },
+    getDescription() { return this.description; },
+    getConfirmationMessage() { return this.confirmation; },
     getId: () => 'form-id', getEditUrl: () => 'edit-url', getPublishedUrl: () => 'submit-url',
     addTextItem: () => newItem('TEXT'), addListItem: () => newItem('LIST'),
     getItems: () => items.map(generic), getItemById: id => generic(items.find(item => item.id === id)),
@@ -40,13 +46,19 @@ function environment() {
     responses: [], getResponses() { return this.responses; }
   };
   for (const method of ['setDescription', 'setCollectEmail', 'setAllowResponseEdits', 'setLimitOneResponsePerUser', 'setPublishingSummary', 'setConfirmationMessage']) {
-    form[method] = function (...values) { calls.push([method, ...values]); return this; };
+    form[method] = function (...values) {
+      calls.push([method, ...values]);
+      if (method === 'setDescription') this.description = values[0];
+      if (method === 'setConfirmationMessage') this.confirmation = values[0];
+      return this;
+    };
   }
   const folder = { getId: () => 'root-id' };
   const register = { getId: () => 'register-id', getSheets: () => [{ setName() {} }] };
   const store = { records: () => [] };
   const context = vm.createContext({
     ClaimCore: require('../src/ClaimCore.js'),
+    Date: class extends Date { constructor(...args) { super(...(args.length ? args : [now])); } },
     PropertiesService: { getScriptProperties: () => ({ getProperty: key => properties.get(key) ?? null, setProperty(key, value) { calls.push(['property', key, value]); properties.set(key, value); } }) },
     LockService: { getScriptLock: () => ({ waitLock() { calls.push(['lock']); }, releaseLock() { calls.push(['unlock']); } }) },
     Utilities: { getUuid: () => 'unique-id', formatDate: () => '2026-11-12' },
@@ -56,21 +68,21 @@ function environment() {
     },
     SpreadsheetApp: { create() { calls.push(['register']); return register; }, openById: () => register },
     VoucherRenderer: { templateOptions: () => ['Youth', 'English'] },
-    FormApp: { create() { calls.push(['form']); return form; }, openById: () => form, DestinationType: { SPREADSHEET: 'SPREADSHEET' } },
+    FormApp: { create(title) { calls.push(['form']); form.title = title; return form; }, openById: () => form, DestinationType: { SPREADSHEET: 'SPREADSHEET' } },
     ScriptApp: { getProjectTriggers: () => triggers, newTrigger(handler) {
       return { forForm(value) { this.source = value; return this; }, onFormSubmit() { return this; }, create() { triggers.push({ getHandlerFunction: () => handler, getTriggerSourceId: () => 'form-id' }); return this; } };
     } },
     claimStore_: () => store, console: { log() {} }
   });
   vm.runInContext(fs.readFileSync('src/ClaimPipeline.gs', 'utf8'), context);
-  return { context, properties, calls, form, items, triggers, store, addUpload: () => newItem('FILE_UPLOAD') };
+  return { context, properties, calls, form, items, triggers, store, setNow: value => { now = value; }, addUpload: () => newItem('FILE_UPLOAD') };
 }
 
 function submission(config, id, overrides = {}) {
   const values = {
     fullName: 'SAMPLE - DO NOT SUBMIT', paymentDetails: 'SAMPLE ONLY',
     purchaseDate: '2026-10-01', description: 'Printing', amount: '12.50',
-    congregation: 'English', ...overrides
+    congregation: 'English', paymentType: 'PayNow', currency: 'SGD', ...overrides
   };
   const entries = Object.entries(config.questions).map(([key, questionId]) => ({
     getItem: () => ({ getId: () => questionId }), getResponse: () => values[key]
@@ -78,7 +90,7 @@ function submission(config, id, overrides = {}) {
   entries.push({ getItem: () => ({ getId: () => config.uploadQuestionId }), getResponse: () => ['file-' + id] });
   return {
     getId: () => id, getRespondentEmail: () => 'sample@example.com',
-    getTimestamp: () => new Date('2026-11-12T04:00:00Z'), getItemResponses: () => entries
+    getTimestamp: () => new Date(overrides.submittedAt || '2026-11-12T04:00:00Z'), getItemResponses: () => entries
   };
 }
 
@@ -102,13 +114,13 @@ test('setup creates one scaffold and reuses saved resources/questions on rerun',
   const env = environment();
   const first = env.context.setupClaimPipeline();
   assert.equal(first.stage, 'ADD_RECEIPT_UPLOAD_THEN_ACTIVATE');
-  assert.equal(env.items.length, 5);
+  assert.equal(env.items.length, 7);
   assert.equal(env.form.getDestinationId(), 'register-id');
   assert.equal(env.calls.filter(call => call[0] === 'destination').length, 1);
   assert.equal(env.form.published, false);
   env.context.setupClaimPipeline();
   for (const effect of ['folder', 'template', 'register', 'form']) assert.equal(env.calls.filter(call => call[0] === effect).length, 1);
-  assert.equal(env.items.length, 5);
+  assert.equal(env.items.length, 7);
   const cfg = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
   assert.equal(cfg.timezone, 'Asia/Singapore');
   assert.equal(cfg.questions.congregation, undefined);
@@ -116,6 +128,168 @@ test('setup creates one scaffold and reuses saved resources/questions on rerun',
   assert.equal(first.defaultCongregation, 'Youth');
   assert.equal(env.calls.some(call => call[0] === 'setAllowResponseEdits' && call[1] === false), true);
   assert.equal(env.calls.some(call => call[0] === 'setLimitOneResponsePerUser' && call[1] === false), true);
+});
+
+test('payment and configured currency dropdowns are required and reused by item ID', () => {
+  const env = environment();
+  env.properties.set('PIPELINE_ALTERNATE_CURRENCY', ' myr ');
+  env.properties.set('PIPELINE_EXCHANGE_RATE', '0.300000');
+  env.context.setupClaimPipeline();
+  const config = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
+  const method = env.items.find(item => item.id === config.questions.paymentType);
+  const currency = env.items.find(item => item.id === config.questions.currency);
+  assert.deepEqual(Array.from(method.choices), ['PayNow', 'Bank account']);
+  assert.deepEqual(Array.from(currency.choices), ['SGD', 'MYR']);
+  assert.equal(method.required, true); assert.equal(currency.required, true);
+  assert.match(currency.help, /original receipt amount/);
+  assert.equal(config.alternateCurrency, 'MYR'); assert.equal(config.exchangeRate, '0.3');
+  assert.ok(Number.isFinite(Date.parse(config.detailsRequiredAfter)));
+  env.context.setupClaimPipeline();
+  const after = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
+  assert.equal(after.questions.paymentType, method.id); assert.equal(after.questions.currency, currency.id);
+  assert.equal(after.detailsRequiredAfter, config.detailsRequiredAfter);
+  const extracted = env.context.claimInput_(submission(after, 'typed', { paymentType: 'Bank account', currency: 'MYR' }), after);
+  assert.equal(extracted.paymentType, 'Bank account'); assert.equal(extracted.currency, 'MYR');
+});
+
+test('invalid alternate currency settings stop before creating finance resources', () => {
+  const env = environment();
+  env.properties.set('PIPELINE_ALTERNATE_CURRENCY', 'MYR');
+  env.properties.set('PIPELINE_EXCHANGE_RATE', '0');
+  assert.throws(() => env.context.setupClaimPipeline(), /Exchange rate/);
+  assert.equal(env.items.length, 0);
+  assert.equal(env.calls.some(call => ['folder', 'template', 'register', 'form'].includes(call[0])), false);
+});
+
+test('payment question creation resumes after a lost configuration save without duplicates', () => {
+  const env = environment(); const save = env.context.saveClaimConfig_; let fail = true;
+  env.context.saveClaimConfig_ = config => {
+    if (config.questions.paymentType && fail) { fail = false; throw new Error('Question save failed'); }
+    return save(config);
+  };
+  assert.throws(() => env.context.setupClaimPipeline(), /Question save failed/);
+  const method = env.items.find(item => item.title === 'Payment method');
+  env.context.setupClaimPipeline();
+  assert.equal(env.items.filter(item => item.title === 'Payment method').length, 1);
+  assert.equal(JSON.parse(env.properties.get('KY_CLAIM_PIPELINE')).questions.paymentType, method.id);
+});
+
+test('active currency changes affect only future conversion and preserve raw responses and saved claims', () => {
+  const env = environment();
+  env.properties.set('PIPELINE_ALTERNATE_CURRENCY', 'MYR'); env.properties.set('PIPELINE_EXCHANGE_RATE', '0.3');
+  env.context.setupClaimPipeline(); env.addUpload(); env.context.activateClaimPipeline();
+  const original = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
+  const pipeline = connectProcessor(env);
+  env.context.onClaimFormSubmit({ source: env.form, response: submission(original, 'foreign', { currency: 'MYR', paymentType: 'PayNow', amount: '50' }) });
+  const before = JSON.stringify([...pipeline.records]);
+  env.setNow('2026-11-12T12:00:00Z');
+  env.properties.set('PIPELINE_EXCHANGE_RATE', '0.4'); env.context.setupClaimPipeline();
+  const updated = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
+  assert.equal(updated.exchangeRate, '0.4');
+  assert.equal(JSON.stringify([...pipeline.records]), before);
+  assert.equal(env.form.accepting, true);
+  const replayed = env.context.onClaimFormSubmit({ source: env.form, response: submission(updated, 'foreign', { currency: 'MYR', paymentType: 'PayNow', amount: '50' }) });
+  assert.equal(replayed.payload.amountCents, 1500); assert.equal(replayed.payload.exchangeRate, '0.3');
+  const next = env.context.onClaimFormSubmit({ source: env.form, response: submission(updated, 'next', { currency: 'MYR', paymentType: 'PayNow', amount: '50', submittedAt: '2026-11-12T13:00:00Z' }) });
+  assert.equal(next.payload.amountCents, 2000);
+  assert.equal(updated.questions.currency, original.questions.currency);
+});
+
+test('deleted or ambiguous payment and currency questions require review instead of silent replacement', () => {
+  for (const field of ['paymentType', 'currency']) {
+    const env = environment(); env.context.setupClaimPipeline();
+    const config = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
+    env.items.splice(env.items.findIndex(item => item.id === config.questions[field]), 1);
+    assert.throws(() => env.context.setupClaimPipeline(), /question was deleted/);
+  }
+  const env = environment(); env.context.setupClaimPipeline();
+  const originalCurrency = env.items.find(item => item.title === 'Currency of amount entered');
+  env.form.addListItem().setTitle('Payment method');
+  env.properties.set('PIPELINE_ALTERNATE_CURRENCY', 'MYR'); env.properties.set('PIPELINE_EXCHANGE_RATE', '0.3');
+  assert.throws(() => env.context.setupClaimPipeline(), /Duplicate form questions/);
+  assert.deepEqual(Array.from(originalCurrency.choices), ['SGD']);
+});
+
+test('new event forms use claimant wording and receive receipt guidance on activation', () => {
+  const env = environment();
+  env.properties.set('PIPELINE_EVENT_TITLE', 'Example Camp 2026');
+  env.properties.set('PIPELINE_CATEGORIES', '[{"name":"Games","prefix":"G"}]');
+  env.context.setupClaimPipeline();
+  assert.equal(env.form.title, 'Example Camp 2026 Claims Submission Form');
+  assert.match(env.form.description, /Example Camp 2026/);
+  assert.doesNotMatch(env.form.description, /TEST PIPELINE|fictional/);
+  assert.ok(env.items.some(item => item.title === 'Full name as per NRIC' && item.required));
+  assert.ok(env.items.some(item => item.title === 'PayNow Number or Bank A/c number' && item.required));
+  assert.match(env.items.find(item => item.title === 'Item description').help, /short/);
+  assert.match(env.items.find(item => item.title === 'Expense category').help, /event finance IC/);
+  const upload = env.addUpload().setTitle('Receipt');
+  env.context.activateClaimPipeline();
+  assert.match(upload.help, /hardcopy receipt/);
+  assert.match(upload.help, /1\. Date of purchase[\s\S]*4\. Total cost/);
+  assert.match(env.form.confirmation, /received/);
+  assert.match(env.form.confirmation, /does not mean.*approved or paid/);
+});
+
+test('legacy default wording upgrades on an active event without replacing IDs, closing it or rewriting claims', () => {
+  const env = environment();
+  env.context.setupClaimPipeline(); env.addUpload(); env.context.activateClaimPipeline();
+  const config = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
+  const pipeline = connectProcessor(env);
+  env.context.onClaimFormSubmit({source:env.form,response:submission(config,'saved')});
+  const before = JSON.stringify([...pipeline.records]);
+  const questions = JSON.stringify(config.questions);
+  env.form.title = 'TEST Claims - ' + config.eventTitle;
+  env.form.description = 'TEST PIPELINE: use fictional payment details and sample receipts. One submission per receipt. The collected email identifies the claimant.';
+  env.items.find(item => item.id === config.questions.fullName).title = 'Full name (as per NRIC)';
+  env.items.find(item => item.id === config.questions.paymentDetails).title = 'Bank A/c/PayNow';
+  env.items.find(item => item.id === config.questions.purchaseDate).help = 'Use YYYY-MM-DD, for example 2026-11-12. Purchase date is stored separately; grouping uses submission week.';
+  env.context.setupClaimPipeline();
+  assert.equal(env.form.title, config.eventTitle + ' Claims Submission Form');
+  assert.equal(JSON.stringify(JSON.parse(env.properties.get('KY_CLAIM_PIPELINE')).questions), questions);
+  assert.equal(env.items.find(item => item.id === config.questions.fullName).title, 'Full name as per NRIC');
+  assert.match(env.items.find(item => item.id === config.questions.purchaseDate).help, /Check your receipt/);
+  assert.equal(env.form.published,true); assert.equal(env.form.accepting,true);
+  assert.equal(env.triggers.length,1);
+  assert.equal(JSON.stringify([...pipeline.records]),before);
+});
+
+test('custom form wording and receipt instructions survive preparation and activation', () => {
+  const env = environment(); env.context.setupClaimPipeline();
+  const config = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
+  env.form.title = 'Custom event claims'; env.form.description = 'Custom event instructions'; env.form.confirmation = 'Custom confirmation';
+  const name = env.items.find(item => item.id === config.questions.fullName);
+  name.title = 'Your full name'; name.help = 'Custom name guidance';
+  const upload = env.addUpload().setTitle('Custom receipt upload').setHelpText('Custom receipt instructions');
+  env.context.setupClaimPipeline(); env.context.activateClaimPipeline(); env.context.setupClaimPipeline();
+  assert.equal(env.form.title,'Custom event claims'); assert.equal(env.form.description,'Custom event instructions');
+  assert.equal(env.form.confirmation,'Custom confirmation');
+  assert.equal(name.title,'Your full name'); assert.equal(name.help,'Custom name guidance');
+  assert.equal(upload.title,'Custom receipt upload'); assert.equal(upload.help,'Custom receipt instructions');
+});
+
+test('an interrupted first question-ID save recovers the new wording without duplicate questions', () => {
+  const env = environment(); const save = env.context.saveClaimConfig_; let fail = true;
+  env.context.saveClaimConfig_ = config => {
+    if (config.questions.fullName && fail) { fail=false; throw new Error('Question ID save interrupted'); }
+    save(config);
+  };
+  assert.throws(() => env.context.setupClaimPipeline(), /interrupted/);
+  const original = env.items.find(item => item.title === 'Full name as per NRIC').id;
+  env.context.setupClaimPipeline();
+  assert.equal(env.items.length,7);
+  assert.equal(JSON.parse(env.properties.get('KY_CLAIM_PIPELINE')).questions.fullName,original);
+});
+
+test('unrecorded legacy-title questions are reused rather than duplicated during setup', () => {
+  const env = environment();
+  const name = env.form.addTextItem().setTitle('Full name (as per NRIC)');
+  const payment = env.form.addTextItem().setTitle('Bank A/c/PayNow');
+  env.context.setupClaimPipeline();
+  const config = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
+  assert.equal(config.questions.fullName,name.id); assert.equal(config.questions.paymentDetails,payment.id);
+  assert.equal(env.items.length,7);
+  assert.equal(name.title,'Full name as per NRIC');
+  assert.equal(payment.title,'PayNow Number or Bank A/c number');
 });
 
 test('setup places the claims folder and finance assets inside the selected event location', () => {
@@ -192,7 +366,7 @@ test('true enables one required Congregation dropdown using the template options
   const question = env.items.find(item => item.id === config.questions.congregation);
   assert.equal(status.askCongregation, true);
   assert.equal(status.defaultCongregation, null);
-  assert.equal(env.items.length, 6);
+  assert.equal(env.items.length, 8);
   assert.equal(question.type, 'LIST');
   assert.equal(question.required, true);
   assert.deepEqual(question.choices, ['Youth', 'English']);
@@ -216,7 +390,7 @@ test('missing, false, null, and empty properties remove the question and default
     const config = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
     assert.equal(config.questions.congregation, undefined);
     env.context.setupClaimPipeline();
-    assert.equal(env.items.length, 5);
+    assert.equal(env.items.length, 7);
   }
 });
 
@@ -695,4 +869,75 @@ test('duplicate or incorrectly typed category questions stop before changing dro
     assert.throws(() => env.context.setupClaimPipeline(), /Duplicate|Unexpected question type/);
     assert.equal(env.items.filter(item => item.title === 'Expense category' && item.choices).length, 0);
   }
+});
+
+
+test('an interrupted active details upgrade does not require answers to absent questions', () => {
+  const env = environment(); env.context.setupClaimPipeline(); env.addUpload(); env.context.activateClaimPipeline();
+  const cfg = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
+  const ids = [cfg.questions.paymentType, cfg.questions.currency];
+  env.items.splice(0, env.items.length, ...env.items.filter(item => !ids.includes(item.id)));
+  delete cfg.questions.paymentType; delete cfg.questions.currency; delete cfg.detailsRequiredAfter;
+  env.context.saveClaimConfig_(cfg);
+  const originalAdd = env.form.addListItem;
+  env.form.addListItem = () => {
+    const item = originalAdd(); const set = item.setChoiceValues;
+    item.setChoiceValues = function (values) {
+      if (this.title === 'Currency of amount entered') throw new Error('Forms currency update failed');
+      return set.call(this, values);
+    };
+    return item;
+  };
+  assert.throws(() => env.context.setupClaimPipeline(), /Forms currency update failed/);
+  const partial = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
+  assert.equal(partial.detailsRequiredAfter, undefined);
+  const response = submission(partial, 'during-upgrade', { paymentType: undefined, currency: undefined });
+  assert.equal(env.context.ClaimCore.normalize(env.context.claimInput_(response, partial), partial).payload.currency, 'SGD');
+  const currency = env.items.find(item => item.title === 'Currency of amount entered');
+  currency.setChoiceValues = function (values) { this.choices = values; return this; };
+  env.setNow('2026-11-12T12:00:00Z'); env.context.setupClaimPipeline();
+  const ready = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
+  assert.equal(ready.detailsRequiredAfter, '2026-11-12T12:00:00.000Z');
+  assert.equal(env.context.ClaimCore.normalize(env.context.claimInput_(response, ready), ready).payload.paymentType, undefined);
+});
+
+test('finance-rate history is saved before a new dropdown choice becomes visible', () => {
+  const env = environment(); env.context.setupClaimPipeline();
+  const cfg = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
+  const currency = env.items.find(item => item.id === cfg.questions.currency);
+  const set = currency.setChoiceValues;
+  currency.setChoiceValues = function (values) {
+    const saved = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
+    assert.equal(saved.currencyHistory.at(-1).alternateCurrency, 'MYR');
+    assert.equal(saved.currencyHistory.at(-1).exchangeRate, '0.3');
+    return set.call(this, values);
+  };
+  env.properties.set('PIPELINE_ALTERNATE_CURRENCY', 'MYR'); env.properties.set('PIPELINE_EXCHANGE_RATE', '0.3');
+  env.setNow('2026-11-12T12:00:00Z'); env.context.setupClaimPipeline();
+  assert.equal(JSON.parse(env.properties.get('KY_CLAIM_PIPELINE')).currencyHistory.length, 2);
+});
+
+test('a delayed unreserved response retains its original rate across a finance-rate update', () => {
+  const env = environment();
+  env.properties.set('PIPELINE_ALTERNATE_CURRENCY', 'MYR'); env.properties.set('PIPELINE_EXCHANGE_RATE', '0.3');
+  env.context.setupClaimPipeline(); env.addUpload(); env.context.activateClaimPipeline();
+  const original = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
+  const delayed = submission(original, 'delayed', { paymentType: 'PayNow', currency: 'MYR', amount: '50' });
+  env.setNow('2026-11-12T12:00:00Z'); env.properties.set('PIPELINE_EXCHANGE_RATE', '0.4'); env.context.setupClaimPipeline();
+  connectProcessor(env);
+  const result = env.context.onClaimFormSubmit({ source: env.form, response: delayed });
+  assert.equal(result.payload.exchangeRate, '0.3'); assert.equal(result.payload.amountCents, 1500);
+});
+
+test('an oversized rate history rejects the update without trimming saved entries or changing dropdowns', () => {
+  const env = environment(); env.context.setupClaimPipeline();
+  const cfg = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
+  cfg.padding = 'x'.repeat(8000 - encodeURIComponent(JSON.stringify(cfg)).replace(/%[A-F0-9]{2}/g, 'x').length);
+  env.properties.set('KY_CLAIM_PIPELINE', JSON.stringify(cfg));
+  const before = env.properties.get('KY_CLAIM_PIPELINE');
+  env.properties.set('PIPELINE_ALTERNATE_CURRENCY', 'MYR'); env.properties.set('PIPELINE_EXCHANGE_RATE', '0.3');
+  assert.throws(() => env.context.setupClaimPipeline(), /history is full/);
+  assert.equal(env.properties.get('KY_CLAIM_PIPELINE'), before);
+  const currency = env.items.find(item => item.id === cfg.questions.currency);
+  assert.deepEqual(Array.from(currency.choices), ['SGD']);
 });

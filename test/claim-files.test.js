@@ -90,7 +90,7 @@ function environment() {
   const render = context.VoucherRenderer.render;
   context.VoucherRenderer.render = (...args) => { if (env.failRender) { env.failRender = false; throw new Error('Render failed'); } return render(...args); };
   vm.runInContext(fs.readFileSync('src/ClaimFiles.gs', 'utf8'), context);
-  const config = { eventId: 'event', rootFolderId: 'root', nativeTemplateId: 'template' };
+  const config = { eventId: 'event', eventTitle: 'Sample Event', rootFolderId: 'root', nativeTemplateId: 'template' };
   Object.assign(env, { ports: context.claimFilePorts_(config, store), store, books, files, folders });
   env.record = { id: 'r1', personKey: 'a@example.com', week: '2026-11-09', receiptNumber: 1,
     payload: { fullName: 'SAMPLE', paymentDetails: 'SAMPLE ONLY', receiptFileId: 'receipt-file' } };
@@ -327,4 +327,72 @@ test('cancelling a render-blocking long description lets the remaining claims re
   assert.equal(result.status, 'DONE'); assert.equal(result.receiptNumber, 2);
   assert.equal(env.records[0].status, 'CANCELLED');
   assert.equal(week.rendered.claimCount, 1); assert.equal(week.rendered.totalCents, 725);
+});
+
+function recoveryReceipt(env, id, content = 'sample bytes') {
+  const source = { id, name: 'sample.png', folder: 'original-folder', content,
+    getId() { return this.id; }, getUrl() { return 'receipt/' + this.id; }, getName() { return this.name; }, getMimeType: () => 'image/png',
+    setName(name) { this.name = name; return this; }, moveTo(folder) { this.folder = folder.getId(); return this; },
+    makeCopy(name, folder) {
+      const copy = recoveryReceipt(env, 'copied-' + env.files.size, this.content);
+      copy.name = name; copy.folder = folder.getId(); return copy;
+    }
+  };
+  env.files.set(id, source); return source;
+}
+function recoveryRecord(id = 'r1', date = '2026-11-12') {
+  const value = claims.normalize({ id, email: 'a@example.com', fullName: 'SAMPLE', paymentDetails: 'SAMPLE ONLY',
+    submittedAt: date + 'T00:00:00Z', localSubmittedDate: date, purchaseDate: date, congregation: 'Youth', description: 'TEST', amount: '12.50', fileIds: ['receipt-' + id] }, { congregations: ['Youth'] });
+  return Object.assign(value, { receiptNumber: Number(id.slice(1)), reference: 'TEST-' + id, status: 'DONE', receiptsReady: true });
+}
+function regenerationJob(env, records) {
+  env.records = records;
+  env.store.saveRecord = value => { const index = env.records.findIndex(r => r.id === value.id); if (index < 0) env.records.push(clone(value)); else env.records[index] = clone(value); };
+  return { id: 'rebuild-test', personKey: 'a@example.com', records: clone(records), weeks: [...new Set(records.map(r => r.week))] };
+}
+test('person regeneration copies original receipts and preserves old folder, workbook and unrelated sheets', () => {
+  const env = environment(); const record = recoveryRecord();
+  const original = recoveryReceipt(env, 'receipt-r1');
+  const person = env.ports.ensurePerson(record), week = env.ports.ensureWeek(record, person);
+  env.ports.renderWeek(week, env.payload(1));
+  const oldBook = env.books.get(week.fileId); oldBook.insertSheet('Finance notes');
+  const oldVoucher = oldBook.getSheetByName('Voucher').getSheetId();
+  const job = regenerationJob(env, [record]); let saves = 0;
+  env.ports.regeneratePerson(job, () => { saves++; });
+  const replacement = env.store.getMeta('Weeks', claims.weekKey(record));
+  assert.notEqual(replacement.fileId, week.fileId);
+  assert.equal(oldBook.getSheetByName('Voucher').getSheetId(), oldVoucher);
+  assert.ok(oldBook.getSheetByName('Finance notes'));
+  assert.equal(original.folder, 'original-folder');
+  assert.notEqual(env.store.getMeta('People', record.personKey).folderId, person.folderId);
+  assert.equal(env.records[0].payload.receiptFileId, 'receipt-r1');
+  assert.match(env.records[0].receiptCopyId, /^copied-/);
+  assert.equal(env.files.get(env.records[0].receiptCopyId).content, 'sample bytes');
+  assert.ok(saves >= 3);
+});
+test('regeneration missing receipt fails explicitly and retry reuses already-created receipt copies', () => {
+  const env = environment(); const records = [recoveryRecord(), recoveryRecord('r2')];
+  recoveryReceipt(env, 'receipt-r1');
+  const job = regenerationJob(env, records);
+  assert.throws(() => env.ports.regeneratePerson(job, () => {}), /Receipt TEST-r2 could not be copied/);
+  const firstCopy = job.receiptCopies.r1.id;
+  assert.equal(env.books.size, 0);
+  recoveryReceipt(env, 'receipt-r2');
+  env.ports.regeneratePerson(job, () => {});
+  assert.equal(job.receiptCopies.r1.id, firstCopy);
+  assert.equal(env.books.size, 1);
+  assert.equal(env.records.length, 2);
+});
+test('regeneration handles missing People/Weeks metadata and all-cancelled week without restoring payment', () => {
+  const env = environment(); const record = recoveryRecord();
+  record.status = 'CANCELLED'; record.cancellation = { reason: 'Incorrect', at: 'now', by: '', pending: true };
+  recoveryReceipt(env, 'receipt-r1');
+  const job = regenerationJob(env, [record]);
+  env.ports.regeneratePerson(job, () => {});
+  assert.equal(env.records[0].status, 'CANCELLED');
+  assert.equal(env.records[0].cancellation.pending, false);
+  const meta = env.store.getMeta('Weeks', claims.weekKey(record));
+  assert.equal(meta.rendered.claimCount, 0);
+  assert.equal(meta.rendered.totalCents, 0);
+  assert.match(env.books.get(meta.fileId).getSheetByName('Voucher').getRange('A1').getValue(), /NO ACTIVE CLAIMS/);
 });

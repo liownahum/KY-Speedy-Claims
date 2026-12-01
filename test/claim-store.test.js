@@ -113,7 +113,7 @@ test('legacy register headers are extended without rewriting old claim rows and 
   data[0].length = 15; data[1].length = 15;
   const oldRow = JSON.stringify(data[1]);
   env.open();
-  assert.equal(JSON.stringify(data[1]), oldRow); assert.equal(data[0].length, 22);
+  assert.equal(JSON.stringify(data[1]), oldRow); assert.equal(data[0].length, 26);
   assert.equal(env.open().records()[0].payload.category, undefined);
   data[0][15] = 'Finance notes';
   assert.throws(() => env.open(), /occupied or changed/);
@@ -136,7 +136,7 @@ test('cancellation columns retain audit details and original amounts without mov
   const row = env.tabs.get('Claims').data[1];
   assert.equal(row[9], 12.5); assert.equal(row[10], 'CANCELLED');
   assert.equal(row[14], JSON.stringify(data));
-  assert.deepEqual(row.slice(18), ['=Wrong amount', data.cancellation.at, 'admin@example.com', 'PENDING']);
+  assert.deepEqual(row.slice(18, 22), ['=Wrong amount', data.cancellation.at, 'admin@example.com', 'PENDING']);
   data.cancellation.pending = false; store.saveRecord(data);
   assert.equal(row[21], 'UPDATED');
   assert.deepEqual(JSON.parse(JSON.stringify(store.records()[0].cancellation)), data.cancellation);
@@ -154,4 +154,13 @@ test('cancellation register migration preserves legacy rows and refuses occupied
   data[0].length = 18; data[1][18] = 'Keep this note';
   assert.throws(() => env.open(), /cancellation columns contain unlabelled data/);
   assert.equal(data[1][18], 'Keep this note');
+});
+
+test('payment and original-currency snapshots are visible while state remains in O',()=>{
+ const env=fixture(),store=env.open(),data=record();
+ Object.assign(data.payload,{paymentType:'PayNow',currency:'MYR',originalAmountCents:5000,exchangeRate:'0.3',amountCents:1500});
+ store.saveRecord(data);const rows=env.tabs.get('Claims').data;
+ assert.equal(rows[0][14],'State JSON');assert.deepEqual(rows[1].slice(22),['PayNow','MYR',50,'0.3']);
+ assert.equal(rows[1][9],15);
+ rows[0][22]='Finance notes';assert.throws(()=>env.open(),/payment.currency columns are occupied/);
 });

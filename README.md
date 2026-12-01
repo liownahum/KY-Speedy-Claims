@@ -2,7 +2,7 @@
 
 KY Speedy Claims helps an event's finance IC collect receipt submissions, organise them in Google Drive, and prepare each claimant's weekly claim document using the finance department's standard template.
 
-**Status:** on 13 November 2026, browser-assisted native testing verified single-account setup, actual form-trigger processing, numbered receipt routing, weekly workbook reuse, PDF snapshots, existing-folder relocation, and recovery from a controlled render failure. A separate copied Setup Workbook also passed preparation, activation, a browser submission, status, empty retry, and PDF export through its Sheets menu. Earlier short/long voucher exports and basic multi-person submissions were user-reported. Multi-person batch export, wider recovery/access checks, concurrency, independent second-account installation, and the documentation website remain further work. See the [validation record](docs/live-validation.md) for tested builds and exact scope.
+**Status:** 0.3.0-preview.1 adds payment-method selection, one finance-rate alternate currency, selected-week PDFs, optional Sunday exports, reviewed corrections and claimant-folder regeneration in the source preview. These features and the layout changes require a fresh native Google acceptance run; they are not claimed deployed. Earlier single-account browser tests apply only to the builds and scenarios in the [validation record](docs/live-validation.md).
 
 ## Intended experience
 
@@ -12,7 +12,9 @@ The new **KY Categories** tab accepts each event's category names and letters. P
 
 For an event already using categories, finance can [add a category after claims have been submitted](docs/UserGuide.md#update-the-expense-categories): append a new name/unused letter in KY Categories and run Prepare event / apply settings. Existing mappings and saved claims stay intact. Do not add options only in the form editor; enabling categories for an already-used event that had none requires migration review.
 
-**Cancel claim** now records a permanent cancellation reason and audit details, retains the original number/receipt, and rebuilds the active voucher without the cancelled amount. Corrected submissions receive new numbers. Access uses the existing admin workbooks/folders. This extension has local test coverage; native Google cancellation validation is pending. See the [cancellation guide](docs/UserGuide.md#cancel-a-claim-and-submit-a-replacement).
+**Cancel claim** now records a permanent cancellation reason and audit details, retains the original number/receipt, and rebuilds the active voucher without the cancelled amount. Separate replacement submissions receive new numbers; the reviewed correction flow retains an existing claim's number and original history. Access uses the existing admin workbooks/folders. This extension has local test coverage; native Google cancellation validation is pending. See the [cancellation guide](docs/UserGuide.md#cancel-a-claim-and-submit-a-replacement) and [Recovery Guide](docs/RecoveryGuide.md).
+
+New claimant forms use **Your event title Claims Submission Form** with the supplied reference form's name/payment labels and friendly purchase-date, description, category and receipt guidance. The event name and finance contact remain reusable; categories still come from each event's setup. Existing custom wording and question IDs are retained when recognised old defaults are upgraded. Use a separate blank-template copy for sample submissions, then a fresh copy for the real event.
 
 1. A finance IC copies the setup workbook, enters event settings, and authorises setup.
 2. Setup prepares the event's folders, submission form, registers, template copy, and automatic processing.
@@ -24,18 +26,22 @@ Each event operates independently under its finance IC's Google account. Receipt
 
 ## Project documentation
 
-- [User Guide](docs/UserGuide.md): setup, event folders, claimant submissions, weekly PDFs, retries, and troubleshooting.
-- [Guided setup workbook](docs/setup-workbook.md): copy-based onboarding, finance menu actions, copy isolation, and maintainer packaging.
-- [Developer Guide](docs/DeveloperGuide.md): architecture, data/state contracts, feature implementation, design choices, tests, requirements, and manual acceptance cases.
-- [Requirements](docs/requirements.md): agreed behaviour and proposed details.
-- [Decision log](docs/decisions.md): confirmed choices and unresolved questions.
-- [Build roadmap](docs/roadmap.md): milestones and evidence needed before moving forward.
-- [Voucher template findings](docs/voucher-template.md): verified fields, dynamic claim rows, and A4 PDF export requirements.
-- [Prototype guide](docs/prototype.md): developer setup, synthetic voucher runs, test coverage, and remaining live checks.
-- [Manual live test](docs/manual-test.md): one-file setup, existing-project updates, and Drive API v2/v3 compatibility.
-- [Live validation record](docs/live-validation.md): confirmed short/long exports, tested build, evidence folder, and remaining scope.
-- [Form pipeline live test](docs/form-pipeline-test.md): create the test event/form, add the receipt-upload question, activate, and verify browser-submitted claims.
-- [Implementation iterations](docs/iterations.md): source commits, tested builds, and how to reproduce a script/manifest bundle.
+**Before rollout:** follow the [37-case manual acceptance suite](docs/RolloutTestPlan.md) and keep a private copy of the [test results checklist](docs/RolloutTestResults.md). It includes exact sample totals, the reported signature clipping, corrections/recovery, previous weeks and real Sunday scheduling. The checklist starts NOT RUN; publishing this repository does not complete acceptance or update a Google installation.
+
+Start with the guide for your role:
+
+| Guide | Use it for |
+| --- | --- |
+| [Quick Start](docs/QuickStart.md) | First-time finance onboarding and readiness checklist. |
+| [Finance User Guide](docs/UserGuide.md) | Main reference for setup, claims, payment/currency, PDFs, Sunday schedules and daily operation. |
+| [Claimant Guide](docs/ClaimantGuide.md) | Short instructions to share with the respondent form link. |
+| [Recovery Guide](docs/RecoveryGuide.md) | Choosing retry, correction, cancellation or folder reconstruction and checking the results. |
+| [Handover Guide](docs/HandoverGuide.md) | Safe updates, account/trigger handover and event closure. |
+| [Developer Guide](docs/DeveloperGuide.md) | Architecture, data contracts, implementation, deployment and verification. |
+| [Rollout Test Plan](docs/RolloutTestPlan.md) | Step-by-step feature acceptance using fictional data before public use. |
+| [Rollout Test Results](docs/RolloutTestResults.md) | Private run record, expected totals, evidence, defects and release decision. |
+
+The [setup-workbook guide](docs/setup-workbook.md) is the installer bundle's entry point. Supporting references are [requirements](docs/requirements.md), [decisions](docs/decisions.md), [roadmap](docs/roadmap.md), [voucher template](docs/voucher-template.md), [prototype](docs/prototype.md), [voucher-only live test](docs/manual-test.md), [form/recovery/schedule acceptance](docs/form-pipeline-test.md), [observed native validation](docs/live-validation.md) and [iterations](docs/iterations.md).
 
 ## Current milestone
 
@@ -43,7 +49,7 @@ The official template has been supplied and inspected. Finance requires a printe
 
 Each weekly voucher must have exactly one input row per included claim. Delete unused input rows and add rows when needed, preserving the official headings, styling, totals, and signature sections. The original template's row counts are starting layouts, not claim limits.
 
-The copy/fill/resize/export path has passed the user's short/long live tests, and basic multi-person submissions, folders, and numbering have been reported working. Native testing now also covers the single-claimant PDF batch path and relocation into an own-account normal Drive folder. Claims use submission weeks, Monday–Sunday in Singapore time. Multi-person exports, shared-folder access, additional recovery cases, concurrency, and independent second-account setup must still be proved before accepting the guided installer.
+The copy/fill/resize/export path has passed the user's short/long live tests, and basic multi-person submissions, folders, and numbering have been reported working. Native testing now also covers the single-claimant PDF batch path and relocation into an own-account normal Drive folder. Claims use submission weeks, Monday–Sunday in Singapore time. The new payment/currency, selected-week export, correction/regeneration and Sunday scheduling paths require the new native acceptance run. Multi-person exports, shared-folder access, concurrency and independent second-account setup remain part of acceptance. Local tests do not prove the reported second-last-line PDF clipping resolved.
 
 ## Local development
 
@@ -67,7 +73,7 @@ The form defaults Congregation to Youth without asking the claimant. Set Script 
 
 Set `PIPELINE_PARENT_FOLDER_ID` to your existing event folder's ID or full folder link and run `setupClaimPipeline` to place the claims folder alongside your planning documents. This also relocates an existing installation's claims folder while retaining its files, links, and receipt numbers. Normal Drive folders shared with the IC are supported; Workspace Shared Drives are not. See the [event folder guide](docs/form-pipeline-test.md#choosing-the-event-folder) for access requirements and moving an installation.
 
-Run `exportWeeklyClaimVouchers` to save a PDF in every current-week claimant's folder. People without claims in that Singapore submission week are skipped. The previous `exportLatestClaimVoucher` entry point now runs the same batch export. See the [weekly export guide](docs/form-pipeline-test.md#export-all-current-week-claimants) for results, retries, and PDF revisions.
+Run `exportWeeklyClaimVouchers()` to save a PDF in every current-week claimant's folder, or supply a recorded Monday date for another week. People without claims in that Singapore submission week are skipped. The previous `exportLatestClaimVoucher` entry point runs the current-week batch. The guided menu offers both week choices; every manual export preserves older snapshots. Sunday automation is optional, off by default and configured through the menu. See the [weekly export guide](docs/form-pipeline-test.md#export-all-current-week-claimants) for results, retries, and PDF revisions.
 
 Do not redesign the official output document. The input Google Form and internal registers are separate from that standardised document.
 

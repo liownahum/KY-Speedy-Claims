@@ -1,5 +1,5 @@
 /** Bound-spreadsheet interface. Each copied workbook must own a separate script project. */
-var KY_SETUP_VERSION_ = '0.2.0-preview.3';
+var KY_SETUP_VERSION_ = '0.3.0-preview.1';
 var KY_SETUP_SHEET_ = 'KY Setup';
 var KY_RESULTS_SHEET_ = 'KY Results';
 var KY_CATEGORIES_SHEET_ = 'KY Categories';
@@ -7,7 +7,8 @@ var KY_SETUP_MARKER_ = 'KY_SETUP_V1';
 var KY_SETUP_OWNED_PROPERTIES_ = [
   'KY_SETUP_SCRIPT_ID', 'KY_CLAIM_PIPELINE', 'KY_CLAIM_RETRY_CURSOR',
   'PIPELINE_EVENT_CODE', 'PIPELINE_EVENT_TITLE', 'PIPELINE_PARENT_FOLDER_ID',
-  'PIPELINE_ASK_CONGREGATION', 'PIPELINE_TEMPLATE_ID', 'PIPELINE_CATEGORIES'
+  'PIPELINE_ASK_CONGREGATION', 'PIPELINE_TEMPLATE_ID', 'PIPELINE_CATEGORIES',
+  'PIPELINE_ALTERNATE_CURRENCY', 'PIPELINE_EXCHANGE_RATE', 'KY_CLAIM_EXPORT_SCHEDULE'
 ];
 
 // Simple trigger: create the menu only; never create resources or request access here.
@@ -21,7 +22,12 @@ function onOpen() {
     .addSeparator()
     .addItem('Retry incomplete submissions', 'retryClaimEvent')
     .addItem('Cancel claim', 'cancelClaimEvent')
+    .addItem('Review / correct a claim', 'correctClaimEvent')
+    .addItem('Rebuild a person’s claims folder', 'regenerateClaimEvent')
+    .addItem('Retry interrupted recovery', 'retryClaimRecoveryEvent')
     .addItem('Export current-week PDFs', 'exportClaimEvent')
+    .addItem('Export another week’s PDFs', 'exportPreviousClaimEvent')
+    .addItem('Apply weekly export schedule', 'scheduleClaimEvent')
     .addToUi();
 }
 
@@ -112,7 +118,7 @@ function claimSetupLayout_(book, sheet) {
     ['Manual checks', 'Tick only after checking', 'Google requires the receipt-upload question to be added in the form editor.'],
     ['I checked the receipt question', false, 'Exactly one File upload question: Receipt; Required; 1 file; Image and PDF; suitable size limit.'],
     ['I checked responder settings', false, 'Collect Verified email; allow repeated responses; check who can respond. Activation relies on these manual checks.'],
-    ['Then activate', 'Top menu: KY Claims > 2. Activate form', 'Submit a fictional receipt through the claimant link and check DONE in the register.'],
+    ['Then activate', 'Top menu: KY Claims > 2. Activate form', 'Check the claimant form. Use a separate test copy for sample submissions; each submission reserves a receipt number.'],
     ['EVENT STATUS', '', 'Use Refresh status to update the processed-claim counts.'],
     ['Stage', 'Not prepared', ''],
     ['Next step / last error', 'Fill event settings, then prepare the event.', ''],
@@ -198,11 +204,13 @@ function initializeClaimSetupWorkbook() {
         results.getRange(1, 1, results.getMaxRows(), 8).clearContent();
       }
       claimSetupCategoriesSheet_(book, fresh);
+      claimSetupOptions_(sheet, fresh);
       claimSetupText_(sheet, 'B3', 'Fill the blue cells and the KY Categories tab');
       claimSetupText_(sheet, 'C1', 'KY Claims is the menu at the top, beside Help. Open it to run actions.');
       claimSetupText_(sheet, 'C2', 'Bottom tabs: KY Setup (settings), KY Categories (list), KY Results (results).');
       claimSetupText_(sheet, 'C3', 'Fill in this event\'s settings and categories, then open the KY Claims menu at the top > 1. Prepare event / apply settings.');
       claimSetupText_(sheet, 'B13', 'Top menu: KY Claims > 2. Activate form');
+      claimSetupText_(sheet, 'C13', 'Check the claimant form. Use a separate test copy for sample submissions; each submission reserves a receipt number.');
       claimSetupText_(sheet, 'C28', 'Use the KY Claims menu at the top; results and PDF links appear in the KY Results tab below.');
       claimSetupText_(sheet, 'B27', KY_SETUP_VERSION_);
       claimSetupText_(sheet, 'A33', 'Cancelled claims');
@@ -220,13 +228,15 @@ function initializeClaimSetupWorkbook() {
 }
 
 function claimSetupSettings_(sheet, book) {
+  if (sheet.getRange('E5').getValue() !== 'KY_OPTIONS_V1') throw new Error('Choose Start / open setup to finish the updated settings layout.');
   var values = sheet.getRange('B5:B8').getValues().map(function (row) { return row[0]; });
   var code = String(values[0] || '').trim().toUpperCase();
   var title = String(values[1] || '').trim();
   if (!/^[A-Z0-9][A-Z0-9_-]{0,39}$/.test(code)) throw new Error('Enter an event code: up to 40 letters, digits, underscores or hyphens; start with a letter or digit.');
   if (!title || title.length > 150) throw new Error('Enter an event title of 1 to 150 characters.');
   if (values[3] !== true && values[3] !== false) throw new Error('Use the Ask for congregation checkbox.');
-  return { code: code, title: title, parent: claimParentFolderId_(values[2]), ask: values[3], categories: claimSetupCategories_(book) };
+  var currency = ClaimCore.currencySettings(sheet.getRange('B35').getValue(), sheet.getRange('B36').getValue());
+  return { code: code, title: title, parent: claimParentFolderId_(values[2]), ask: values[3], categories: claimSetupCategories_(book), alternateCurrency: currency.alternateCurrency, exchangeRate: currency.exchangeRate };
 }
 function claimSetupApply_(sheet, book) {
   var settings = claimSetupSettings_(sheet, book);
@@ -240,6 +250,8 @@ function claimSetupApply_(sheet, book) {
   properties.setProperty('PIPELINE_EVENT_TITLE', settings.title);
   properties.setProperty('PIPELINE_ASK_CONGREGATION', String(settings.ask));
   properties.setProperty('PIPELINE_CATEGORIES', JSON.stringify(settings.categories));
+  properties.setProperty('PIPELINE_ALTERNATE_CURRENCY', settings.alternateCurrency);
+  properties.setProperty('PIPELINE_EXCHANGE_RATE', settings.exchangeRate);
   if (settings.parent) properties.setProperty('PIPELINE_PARENT_FOLDER_ID', settings.parent);
   else properties.deleteProperty('PIPELINE_PARENT_FOLDER_ID');
   return settings;
@@ -249,7 +261,7 @@ function claimSetupStatus_(book, sheet) {
   var status = config && config.formId && config.setupWorkbookPrepared ? claimStatus_(config) : null;
   var active = Boolean(config && config.active);
   claimSetupText_(sheet, 'B15', active ? 'Accepting submissions' : status ? 'Form checks needed' : 'Not prepared / preparation incomplete');
-  claimSetupText_(sheet, 'B16', active ? 'Submit a fictional test claim and check DONE in the register. Review claims before exporting PDFs.' : status ? 'Open the form editor, complete both checks above, then choose Activate form.' : 'Fill event settings, then choose Prepare event. Rerun after resolving an interruption.');
+  claimSetupText_(sheet, 'B16', active ? 'Check the claimant form and review Claims before exporting PDFs. Use a separate test copy for sample submissions.' : status ? 'Open the form editor, complete both checks above, then choose Activate form.' : 'Fill event settings, then choose Prepare event. Rerun after resolving an interruption.');
   ['formEditUrl', 'formSubmitUrl', 'registerUrl', 'folderUrl', 'parentFolderUrl'].forEach(function (key, index) {
     claimSetupText_(sheet, 'B' + (18 + index), status && status[key] || '');
   });
@@ -260,6 +272,11 @@ function claimSetupStatus_(book, sheet) {
       return record.status !== 'DONE' && (record.status !== 'CANCELLED' || !record.cancellation || record.cancellation.pending);
     }).length);
     claimSetupText_(sheet, 'B33', records.filter(function (record) { return record.status === 'CANCELLED'; }).length);
+  }
+  if (config && config.registerId && typeof getWeeklyClaimExportSettings === 'function') {
+    var schedule = getWeeklyClaimExportSettings();
+    claimSetupText_(sheet, 'B40', schedule.enabled ? 'Sunday, approximately ' + schedule.hour + ':00 Singapore' : 'Automatic exports disabled');
+    if (schedule.lastRun) claimSetupText_(sheet, 'B41', JSON.stringify(schedule.lastRun));
   }
   claimSetupText_(sheet, 'B26', Utilities.formatDate(new Date(), 'Asia/Singapore', 'yyyy-MM-dd HH:mm:ss') + ' Singapore');
   return status;
@@ -288,6 +305,7 @@ function activateClaimEvent() {
       if (config.eventCode !== settings.code || config.eventTitle !== settings.title ||
           properties.getProperty('PIPELINE_ASK_CONGREGATION') !== String(settings.ask) ||
           JSON.stringify(config.categories || []) !== JSON.stringify(settings.categories) ||
+          (config.alternateCurrency || '') !== settings.alternateCurrency || (config.exchangeRate || '1') !== settings.exchangeRate ||
           claimParentFolderId_(properties.getProperty('PIPELINE_PARENT_FOLDER_ID')) !== settings.parent) {
         throw new Error('Settings changed. Choose Prepare event / apply settings before activation.');
       }
@@ -338,7 +356,7 @@ function cancelClaimEvent() {
       return claimFindCancellation_(claimStore_(SpreadsheetApp.openById(config.registerId)).records(), receipt.getResponseText());
     });
     if (record.status === 'CANCELLED') throw new Error('This claim is already cancelled. Use Retry incomplete submissions if its voucher update is pending.');
-    var reason = ui.prompt('Cancellation reason', 'Enter a reason (1 to 500 characters). Cancellation is permanent; submit corrections as a new claim.', ui.ButtonSet.OK_CANCEL);
+    var reason = ui.prompt('Cancellation reason', 'Enter a reason (1 to 500 characters). Cancellation is permanent. To amend an active claim, close this prompt and use Review / correct a claim.', ui.ButtonSet.OK_CANCEL);
     if (reason.getSelectedButton() !== ui.Button.OK) return { status: 'ABORTED' };
     var text = reason.getResponseText().trim();
     if (!text || text.length > 500) throw new Error('Enter a cancellation reason of 1 to 500 characters.');
@@ -349,7 +367,7 @@ function cancelClaimEvent() {
     var result = cancelClaimSubmission(record.receiptNumber, text);
     claimSetupWriteResults_(book, 'Cancel claim: ' + result.reference, [
       [result.payload.fullName, result.week, result.status, '', result.weeklyFileId ? 'https://docs.google.com/spreadsheets/d/' + result.weeklyFileId + '/edit' : '', '', '', result.cancellation.reason]
-    ], 'Cancelled. Earlier PDFs remain: re-export this week if applicable and replace any previously prepared or submitted voucher.');
+    ], 'Cancelled. Earlier PDFs remain: re-export the affected week and replace any previously prepared or submitted voucher.');
     claimLock_(function () { claimSetupStatus_(book, sheet); });
     book.setActiveSheet(book.getSheetByName(KY_RESULTS_SHEET_));
     return result;
@@ -390,4 +408,176 @@ function claimSetupAction_(title, callback, initializing) {
     console.error(title + ': ' + message);
     return { status: 'ERROR', error: message };
   }
+}
+
+// Append new inputs without moving the established event settings or internal binding.
+function claimSetupOptions_(sheet, reset) {
+  var marker = sheet.getRange('E5').getValue();
+  if (!reset && marker !== 'KY_OPTIONS_V1' && marker !== 'KY_OPTIONS_BUILDING' && sheet.getRange('A35:C42').getValues().some(function (row) {
+    return row.some(function (value) { return value !== ''; });
+  })) throw new Error('Rows 35–42 contain other content. Move that content before opening the updated setup.');
+  if (reset || marker !== 'KY_OPTIONS_V1') {
+    var config = claimConfig_(false) || {};
+    sheet.getRange('E5').setValue('KY_OPTIONS_BUILDING');
+    sheet.getRange('A35:C42').setValues([
+      ['Alternate currency (optional)', config.alternateCurrency || '', 'Three-letter code, for example MYR. Leave blank for SGD only. Apply with Prepare event.'],
+      ['SGD for 1 alternate unit', config.exchangeRate || '', 'Example: 0.30 means 1 MYR = 0.30 SGD. Each claim retains its original rate.'],
+      ['WEEKLY PDF SCHEDULE', '', 'Optional. Apply using KY Claims > Apply weekly export schedule.'],
+      ['Enable Sunday exports?', false, 'Off by default. Exports are snapshots; later Sunday claims need a manual re-export.'],
+      ['Sunday export hour (Singapore)', 20, '18–23. Default 20 means approximately 8–9 p.m.; Google does not guarantee an exact minute.'],
+      ['Schedule status', 'Not applied', 'A copied workbook must activate its own form and apply its own schedule.'],
+      ['Last automatic export', '', 'Use Refresh status to check the latest scheduled result.'],
+      ['Correcting information', 'Use the KY Claims menu', 'Review / correct a claim records corrections. Editing raw response cells does not repair claims.']
+    ]);
+    sheet.getRange('B35:B36').setNumberFormat('@').setBackground('#e8f0fe');
+    sheet.getRange('B38').insertCheckboxes().setBackground('#e8f0fe');
+    sheet.getRange('B39').setNumberFormat('0').setBackground('#e8f0fe');
+    sheet.getRange('A35:C42').setFontFamily('Arial').setFontSize(11).setWrap(true).setVerticalAlignment('top');
+    sheet.getRange('A37:C37').setBackground('#17365d').setFontColor('#ffffff').setFontWeight('bold');
+    sheet.setRowHeights(35, 8, 56);
+    sheet.getRange('E5').setValue('KY_OPTIONS_V1');
+  }
+  claimSetupText_(sheet, 'C29', 'Current or selected Singapore submission week. Every manual export creates a separate PDF snapshot.');
+}
+function claimSetupExportSummary_(book, summary) {
+  claimSetupWriteResults_(book, 'PDF export: week of ' + summary.week, summary.results.map(function (result) {
+    return [result.fullName || result.personKey, result.week, result.status, result.pdfUrl || '', result.workbookUrl || '',
+      result.claimCount || '', typeof result.totalCents === 'number' ? result.totalCents / 100 : '', result.error || ''];
+  }), 'Exported: ' + summary.exported + ' | Failed: ' + summary.failed + ' | Skipped: ' + summary.skipped);
+  book.setActiveSheet(book.getSheetByName(KY_RESULTS_SHEET_));
+}
+function exportPreviousClaimEvent() {
+  return claimSetupAction_('Export another week', function (book, sheet) {
+    var weeks = getClaimExportWeeks();
+    if (!weeks.length) throw new Error('No recorded claim weeks are available.');
+    var ui = SpreadsheetApp.getUi();
+    var reply = ui.prompt('Choose the week to export', 'Enter a Monday date exactly as shown (YYYY-MM-DD):\n' + weeks.join('\n'), ui.ButtonSet.OK_CANCEL);
+    if (reply.getSelectedButton() !== ui.Button.OK) return { status: 'ABORTED' };
+    var week = reply.getResponseText().trim();
+    if (weeks.indexOf(week) === -1) throw new Error('Choose one of the listed Monday dates.');
+    var summary = exportWeeklyClaimVouchers(week);
+    claimSetupExportSummary_(book, summary);
+    claimLock_(function () { claimSetupStatus_(book, sheet); });
+    return summary;
+  });
+}
+function scheduleClaimEvent() {
+  return claimSetupAction_('Apply weekly export schedule', function (book, sheet) {
+    var enabled = sheet.getRange('B38').getValue();
+    var hour = sheet.getRange('B39').getValue();
+    if (enabled !== true && enabled !== false) throw new Error('Use the Enable Sunday exports checkbox.');
+    if (String(hour).trim() === '' || !Number.isInteger(Number(hour)) || Number(hour) < 18 || Number(hour) > 23) throw new Error('Enter a Sunday export hour from 18 to 23.');
+    var settings = configureWeeklyClaimExport(enabled, Number(hour));
+    claimSetupText_(sheet, 'B40', enabled ? 'Sunday, approximately ' + Number(hour) + ':00–' + (Number(hour) + 1) + ':00 Singapore' : 'Automatic exports disabled');
+    return settings;
+  });
+}
+function correctClaimEvent() {
+  return claimSetupAction_('Review / correct a claim', function (book, sheet) {
+    var ui = SpreadsheetApp.getUi();
+    function ask(title, message) {
+      var reply = ui.prompt(title, message, ui.ButtonSet.OK_CANCEL);
+      return reply.getSelectedButton() === ui.Button.OK ? reply.getResponseText() : null;
+    }
+    var candidates = listClaimCorrectionCandidates().filter(function (item) { return item.status === 'ERROR' || item.status === 'UNRECORDED'; });
+    var page = 0, selector;
+    while (true) {
+      var choices = candidates.slice(page * 20, (page + 1) * 20).map(function (item, index) {
+        return 'R' + (page * 20 + index + 1) + ': ' + item.email + ' | ' + (item.week || item.submittedAt || '') + ' | ' + (item.error || item.status);
+      }).join('\n');
+      selector = ask('Find the claim', 'Enter a receipt number, event reference or Form response ID. For an incomplete response below enter R1, R2, etc.\nPage ' + (page + 1) + ' of ' + Math.max(1, Math.ceil(candidates.length / 20)) + '. Enter NEXT or BACK to change page.\n' + choices);
+      if (selector === null) return { status: 'ABORTED' };
+      selector = selector.trim();
+      if (selector.toUpperCase() === 'NEXT') { page = Math.min(page + 1, Math.max(0, Math.ceil(candidates.length / 20) - 1)); continue; }
+      if (selector.toUpperCase() === 'BACK') { page = Math.max(0, page - 1); continue; }
+      break;
+    }
+    if (/^R\d+$/i.test(selector)) {
+      var chosen = candidates[Number(selector.slice(1)) - 1];
+      if (!chosen) throw new Error('Choose one of the listed incomplete responses.');
+      selector = chosen.responseId;
+    }
+    var fields = { 'Full name': 'fullName', 'Payment details': 'paymentDetails', 'Payment method': 'paymentType',
+      'Purchase date': 'purchaseDate', 'Description': 'description', 'Congregation': 'congregation',
+      'Category': 'category', 'Receipt type': 'receiptType', 'Amount': 'amount', 'Currency': 'currency' };
+    var selected = ask('Choose information to correct', 'Enter one or more labels, separated by commas. Correct all invalid fields together:\n' + Object.keys(fields).join('\n'));
+    if (selected === null) return { status: 'ABORTED' };
+    var labels = selected.split(',').map(function (value) {
+      var label = Object.keys(fields).find(function (key) { return key.toLowerCase() === value.trim().toLowerCase(); });
+      if (!label) throw new Error('Choose labels from the displayed list.');
+      return label;
+    });
+    var changes = {};
+    for (var index = 0; index < labels.length; index += 1) {
+      var field = labels[index];
+      var value = ask('Correct ' + field, 'Enter the corrected value. Payment method: PayNow or Bank account. Dates: YYYY-MM-DD. Currency: SGD or the configured alternate code.\nName/payment changes apply to all active claims for this person in the same week.');
+      if (value === null) return { status: 'ABORTED' };
+      changes[fields[field]] = value;
+    }
+    var plan = previewClaimCorrection(selector.trim(), changes);
+    var reason = ask('Correction reason', 'Explain the correction (1–500 characters). Original information is retained in history.');
+    if (reason === null) return { status: 'ABORTED' };
+    var preview = (plan.affected || []).slice(0, 5).map(function (item) {
+      return (item.reference || item.id || plan.responseId) + '\n' + Object.keys(changes).map(function (key) {
+        var before = item.before && item.before.payload || item.before || {};
+        var after = item.after && item.after.payload || item.after || {};
+        if (key === 'amount' || key === 'currency') return 'Amount / conversion: ' + claimSetupAmountText_(before) + ' → ' + claimSetupAmountText_(after);
+        return key + ': ' + String(before[key] === undefined ? '(not recorded)' : before[key]) + ' → ' + String(after[key] === undefined ? changes[key] : after[key]);
+      }).join('\n');
+    }).join('\n\n') + '\nAffected claims: ' + (plan.affected || []).length;
+    if (ui.alert('Confirm correction', preview + '\n\nReason: ' + reason + '\n\nEarlier PDFs remain unchanged. Review and re-export the affected week after correction. Continue?', ui.ButtonSet.YES_NO) !== ui.Button.YES) return { status: 'ABORTED' };
+    var result = applyClaimCorrection(plan, reason);
+    claimSetupWriteResults_(book, 'Claim correction', [[selector, plan.week || '', result.state || result.status || 'APPLIED', '', '', '', '', 'Review the updated voucher and create replacement PDFs where needed.']], 'Original values and correction reason are retained.');
+    claimLock_(function () { claimSetupStatus_(book, sheet); });
+    return result;
+  });
+}
+function regenerateClaimEvent() {
+  return claimSetupAction_('Rebuild a person’s claims folder', function (book, sheet) {
+    var ui = SpreadsheetApp.getUi();
+    var reply = ui.prompt('Select the person', 'Enter the collected claimant email from the claims register. Existing PDFs and original claim numbers will be retained.', ui.ButtonSet.OK_CANCEL);
+    if (reply.getSelectedButton() !== ui.Button.OK) return { status: 'ABORTED' };
+    var plan = previewClaimantRegeneration(reply.getResponseText().trim());
+    if (plan.missingReceipts && plan.missingReceipts.length) throw new Error('Rebuild not started. Restore these receipt files or their access first: ' + plan.missingReceipts.map(function (item) { return item.reference + ': ' + item.error; }).join('; '));
+    var raw = plan.unrecordedResponses || [];
+    var imported = raw.filter(function (item) { return item.processable; }).length;
+    var rejected = raw.filter(function (item) { return !item.processable; });
+    var sourceSummary = '\nPreviously unrecorded responses to import with NEW receipt numbers: ' + imported + '\nResponses needing separate correction: ' + rejected.length + '\n' + rejected.slice(0, 5).map(function (item) { return item.id + ': ' + item.error; }).join('\n');
+    if (ui.alert('Confirm folder rebuild', 'Person: ' + reply.getResponseText().trim() + '\nWeeks: ' + (plan.weeks || []).join(', ') + sourceSummary + '\n\nRebuild recorded claims and recover available receipts. Missing receipt bytes cannot be recreated. Cancelled claims remain cancelled. Original files and PDFs are retained. Continue?', ui.ButtonSet.YES_NO) !== ui.Button.YES) return { status: 'ABORTED' };
+    var result = regenerateClaimantClaims(plan);
+    claimSetupWriteResults_(book, 'Claimant folder rebuild', claimSetupRecoveryRows_(result), 'Review every affected weekly voucher; earlier PDFs remain unchanged.');
+    claimLock_(function () { claimSetupStatus_(book, sheet); });
+    return result;
+  });
+}
+function retryClaimRecoveryEvent() {
+  return claimSetupAction_('Retry interrupted recovery', function (book, sheet) {
+    var result = retryClaimRecovery();
+    claimSetupWriteResults_(book, 'Recovery retry', result.reduce(function (rows, job) { return rows.concat(claimSetupRecoveryRows_(job)); }, []), 'Review recovery results before exporting replacement PDFs.');
+    claimLock_(function () { claimSetupStatus_(book, sheet); });
+    return result;
+  });
+}
+
+function claimSetupAmountText_(payload) {
+  if (typeof payload.amountCents !== 'number') return '(not recorded)';
+  var currency = payload.currency || 'SGD';
+  var original = payload.originalAmountCents === undefined ? payload.amountCents : payload.originalAmountCents;
+  return currency + ' ' + (original / 100).toFixed(2) + ' = SGD ' + (payload.amountCents / 100).toFixed(2) + ' (rate ' + (payload.exchangeRate || '1') + ')';
+}
+function claimSetupRecoveryRows_(job) {
+  var records = job.records || [], weeks = job.weeks || [];
+  var rows = weeks.map(function (week) {
+    var selected = records.filter(function (record) { return record.week === week; });
+    var active = selected.filter(function (record) { return record.status !== 'CANCELLED'; });
+    return [job.personKey || job.id, week, job.state || 'PENDING', '',
+      selected.length && selected[0].weeklyFileId ? 'https://docs.google.com/spreadsheets/d/' + selected[0].weeklyFileId + '/edit' : '',
+      active.length, active.reduce(function (total, record) { return total + record.payload.amountCents; }, 0) / 100,
+      (job.error || 'Earlier PDFs retained. Review this voucher before exporting replacement PDFs.').slice(0, 1500)];
+  });
+  if (!rows.length) rows.push([job.personKey || job.id || 'Recovery', '', job.state || 'PENDING', '', '', '', '', (job.error || 'No weekly vouchers were rebuilt.').slice(0, 1500)]);
+  (job.unrecordedResponses || []).filter(function (item) { return !item.processable; }).forEach(function (item) {
+    rows.push([job.personKey, '', 'NEEDS CORRECTION', '', '', '', '', 'Response ' + item.id + ': ' + String(item.error).slice(0, 1500)]);
+  });
+  return rows;
 }

@@ -25,7 +25,7 @@ function claimFilePorts_(config, store) {
   function ensureWeek(record, person) {
     var key = ClaimCore.weekKey(record);
     var week = store.getMeta('Weeks', key);
-    if (week) {
+    if (week && week.fileId) {
       if (week.fullName !== record.payload.fullName || week.paymentDetails !== record.payload.paymentDetails) {
         var conflictingActive = store.records().some(function (item) {
           return ClaimCore.weekKey(item) === key && item.status !== 'CANCELLED' &&
@@ -43,6 +43,7 @@ function claimFilePorts_(config, store) {
     week = {
       key: key, fileId: book.getId(), week: record.week,
       fullName: record.payload.fullName, paymentDetails: record.payload.paymentDetails,
+      recoveryPending: week && week.recoveryPending || '',
       revision: 0, rendered: null, fingerprint: '',
       garbage: book.getSheets().map(function (sheet) { return sheet.getSheetId(); })
     };
@@ -51,7 +52,7 @@ function claimFilePorts_(config, store) {
     return week;
   }
   function fileReceipt(record, person) {
-    var file = DriveApp.getFileById(record.payload.receiptFileId);
+    var file = DriveApp.getFileById(record.receiptCopyId || record.payload.receiptFileId);
     var name = ClaimCore.receiptFilename(record.receiptNumber, file.getName(), file.getMimeType());
     file.setName(name);
     file.moveTo(DriveApp.getFolderById(person.receiptFolderId));
@@ -145,5 +146,76 @@ function claimFilePorts_(config, store) {
     }
     return renderWeek(week, payload);
   }
-  return { ensurePerson: ensurePerson, ensureWeek: ensureWeek, fileReceipt: fileReceipt, renderWeek: renderWeek, rebuildCancelledWeek: rebuildCancelledWeek };
+  function regeneratePerson(job, saveJob) {
+    var first = job.records[0];
+    job.previousPeople = job.previousPeople || store.getMeta('People', job.personKey);
+    if (!job.targetPerson) {
+      var marker = 'KYCLAIMS:' + config.eventId + ':' + job.personKey + ':rebuild:' + job.id;
+      var folder = markedFolder(root, first.payload.fullName + ' — rebuilt ' + job.id.slice(0, 8), marker);
+      var receipts = markedFolder(folder, 'Receipts', marker + ':receipts');
+      job.targetPerson = { key: job.personKey, fullName: first.payload.fullName, folderId: folder.getId(), receiptFolderId: receipts.getId() };
+      saveJob();
+    }
+    job.receiptCopies = job.receiptCopies || {};
+    job.weekTargets = job.weekTargets || {};
+    job.previousWeeks = job.previousWeeks || {};
+    // Copy receipt bytes, preserving original uploads and all old folders/PDFs.
+    job.records.forEach(function (record) {
+      if (!job.receiptCopies[record.id]) {
+        var source;
+        try {
+          try {
+            source = DriveApp.getFileById(record.receiptCopyId || record.payload.receiptFileId);
+            if (!source || (source.isTrashed && source.isTrashed())) throw new Error('Filed receipt unavailable.');
+          } catch (missingFiled) {
+            source = DriveApp.getFileById(record.payload.receiptFileId);
+          }
+          if (!source || (source.isTrashed && source.isTrashed())) throw new Error('Receipt is deleted or unavailable.');
+          var name = ClaimCore.receiptFilename(record.receiptNumber, source.getName(), source.getMimeType());
+          var copied = source.makeCopy(name, DriveApp.getFolderById(job.targetPerson.receiptFolderId));
+          job.receiptCopies[record.id] = { id: copied.getId(), url: copied.getUrl() };
+          saveJob();
+        } catch (error) {
+          throw new Error('Receipt ' + record.reference + ' could not be copied. Restore access or the receipt file, then Retry recovery. ' + String(error.message || error));
+        }
+      }
+    });
+    job.weeks.forEach(function (date) {
+      var selected = job.records.filter(function (record) { return record.week === date; });
+      var current = selected.find(function (record) { return record.status !== 'CANCELLED'; }) || selected[0];
+      var key = ClaimCore.weekKey(current);
+      if (!job.weekTargets[key]) {
+        var book = SpreadsheetApp.create('Claims - ' + current.payload.fullName + ' - week of ' + date + ' - rebuilt ' + job.id.slice(0, 8));
+        job.previousWeeks[key] = store.getMeta('Weeks', key);
+        job.weekTargets[key] = { key: key, fileId: book.getId(), week: date, fullName: current.payload.fullName,
+          paymentDetails: current.payload.paymentDetails, revision: 0, rendered: null, fingerprint: '', recoveryPending: job.id,
+          garbage: book.getSheets().map(function (sheet) { return sheet.getSheetId(); }) };
+        saveJob();
+      }
+      var week = job.weekTargets[key];
+      DriveApp.getFileById(week.fileId).moveTo(DriveApp.getFolderById(job.targetPerson.folderId));
+      var ready = job.records.map(function (record) { return Object.assign({}, record, { receiptsReady: true }); });
+      var payload = ClaimCore.weeklyPayload(ready, current, config);
+      // Reuse a committed replacement after interruption, but never alter the old workbook.
+      var committed = store.getMeta('Weeks', key);
+      if (committed && committed.fileId === week.fileId) week = committed;
+      renderWeek(week, payload);
+      job.weekTargets[key] = store.getMeta('Weeks', key);
+      saveJob();
+    });
+    // Publish canonical person/receipt pointers only after every replacement is verified.
+    store.saveMeta('People', job.personKey, job.targetPerson);
+    job.records.forEach(function (record) {
+      var week = job.weekTargets[ClaimCore.weekKey(record)];
+      record.receiptCopyId = job.receiptCopies[record.id].id;
+      record.receiptUrl = job.receiptCopies[record.id].url;
+      record.weeklyFileId = week.fileId;
+      if (record.status === 'CANCELLED') {
+        if (record.cancellation) record.cancellation.pending = false;
+      } else { record.status = 'DONE'; record.receiptsReady = true; }
+      record.error = '';
+      store.saveRecord(record);
+    });
+  }
+  return { ensurePerson: ensurePerson, ensureWeek: ensureWeek, fileReceipt: fileReceipt, renderWeek: renderWeek, rebuildCancelledWeek: rebuildCancelledWeek, regeneratePerson: regeneratePerson };
 }

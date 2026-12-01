@@ -41,6 +41,19 @@ function claimStore_(spreadsheet) {
     })) throw new Error('Claims cancellation columns contain unlabelled data. Ask the maintainer to review columns S to V.');
   }
   if (JSON.stringify(existingCancellationHeaders) !== JSON.stringify(cancellationHeaders)) cancellationRange.setValues([cancellationHeaders]);
+  var detailHeaders = ['Payment method', 'Original currency', 'Original amount', 'SGD per original unit'];
+  var detailRange = claims.getRange(1, 23, 1, detailHeaders.length);
+  var actualDetails = detailRange.getValues()[0];
+  if (actualDetails.some(function (value, index) { return value !== '' && value !== detailHeaders[index]; })) {
+    throw new Error('Claims payment/currency columns are occupied or changed. Ask the maintainer to review W to Z.');
+  }
+  if (claims.getLastRow() > 1 && actualDetails.some(function (value) { return value === ''; })) {
+    var detailValues = claims.getRange(2, 23, claims.getLastRow() - 1, 4).getValues();
+    if (detailValues.some(function (row) { return row.some(function (value, index) { return actualDetails[index] === '' && value !== ''; }); })) {
+      throw new Error('Claims payment/currency columns contain unlabelled data. Ask the maintainer to review W to Z.');
+    }
+  }
+  if (JSON.stringify(actualDetails) !== JSON.stringify(detailHeaders)) detailRange.setValues([detailHeaders]);
   claims.getRange('J:J').setNumberFormat('0.00');
   claims.hideColumns(15);
   sheet('People', ['Key', 'State JSON']);
@@ -71,6 +84,7 @@ function claimStore_(spreadsheet) {
       var cancellation = record.cancellation;
       var values = [record.id, record.receiptNumber, record.reference, new Date(record.submittedAt), record.week, p.email, p.fullName, p.description, p.congregation, p.amountCents / 100, record.status, record.receiptUrl || '', record.weeklyFileId ? 'https://docs.google.com/spreadsheets/d/' + record.weeklyFileId + '/edit' : '', record.error || '', JSON.stringify(record), p.category || '', p.categoryPrefix || '', p.receiptType || ''];
       values = values.concat(cancellation ? [cancellation.reason, cancellation.at, cancellation.by || 'Not recorded', cancellation.pending ? 'PENDING' : 'UPDATED'] : ['', '', '', '']);
+      values = values.concat([p.paymentType || '', p.currency || 'SGD', (p.originalAmountCents === undefined ? p.amountCents : p.originalAmountCents) / 100, p.exchangeRate || '1']);
       put(claims, record.id, values.map(function (value) { return typeof value === 'string' ? VoucherCore.literal(value) : value; }));
     },
     getMeta: function (name, key) {

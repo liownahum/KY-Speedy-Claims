@@ -1,5 +1,7 @@
 # Google Form pipeline: manual live test
 
+For a guided, ordered finance-user test sequence with sample amounts and a results checklist, start with [Test before public rollout](RolloutTestPlan.md). This page provides supplementary standalone and maintainer-level checks.
+
 For finance ICs using the setup spreadsheet, follow the plain-language [User Guide](UserGuide.md). This page covers standalone Apps Script setup and its focused pipeline test checklist; the [Developer Guide](DeveloperGuide.md) explains configuration, implementation and wider acceptance cases.
 
 The user has reported successful multi-person submissions, folder handling, and receipt numbering after the earlier short/long voucher exports. Native testing on 13 November 2026 verified the single-account pipeline, one-claimant PDF batch path, own-account folder relocation, and recovery from a controlled render failure; a separate copied setup workbook also passed the single-account workflow. See [live validation](live-validation.md). Multi-person batch export, cross-account ownership/access, other recovery boundaries, concurrency, and independent second-IC installation still need their own evidence. Use fictional names/payment details and sample receipts. The [guided Setup Workbook](setup-workbook.md) is available as a preview.
@@ -27,7 +29,7 @@ Select **setupClaimPipeline** and click Run. The execution log returns:
 - `folderUrl`: the test event's Drive folder.
 - `parentFolderUrl`: the selected event folder containing the claims folder, or null for the default location.
 
-Setup creates a pristine template copy, a Claims Register, and a form with five required claim questions plus email collection. Enabling `PIPELINE_ASK_CONGREGATION` adds a sixth required question, the Congregation dropdown. It links the form's raw response tab to the register. Setup saves resource IDs as it progresses; running it again normally reuses them. It keeps an unfinished form closed to submissions.
+Setup creates a pristine template copy, a Claims Register, and a form with five required text questions, required Payment method / Currency dropdowns and email collection. Enabling `PIPELINE_ASK_CONGREGATION` adds a Congregation dropdown; a nonempty category list adds category/receipt-type dropdowns. It links the form's raw response tab to the register. Setup saves resource IDs as it progresses; running it again normally reuses them. It keeps an unfinished form closed to submissions.
 
 ### Choosing the event folder
 
@@ -72,7 +74,9 @@ Open `formSubmitUrl` in a browser and submit a sample receipt:
 | Field | Test value |
 | --- | --- |
 | Full name | SAMPLE - DO NOT SUBMIT |
-| Bank A/c/PayNow | SAMPLE ONLY - NOT PAYABLE |
+| PayNow Number or Bank A/c number | SAMPLE ONLY - NOT PAYABLE |
+| Payment method | PayNow |
+| Currency of amount entered | SGD |
 | Purchase date | 2026-10-01, or another valid YYYY-MM-DD date |
 | Item description | Test item 1 |
 | Amount | 12.50 |
@@ -120,19 +124,19 @@ Replace `Code.gs` with the latest bundle, then select **exportWeeklyClaimVoucher
 
 Each person's result includes `EXPORTED` or `ERROR`, their identity, and either the PDF/workbook links and totals or the reason for failure. The final summary includes `week`, `peopleWithClaims`, `exported`, `skipped`, `failed`, and `results`. One failure does not stop the remaining people. Incomplete claims block that person's PDF so it cannot silently omit an expense; resolve those claims and retry processing before exporting again. Missing or inconsistent weekly metadata requires review.
 
-Submissions can continue between people in the batch. People first submitting after the batch starts, or new claims arriving after their PDF was generated, are included by running the export again. Each run retains a separate PDF snapshot with week, workbook revision, and a unique suffix; previous PDFs are not overwritten. The old **exportLatestClaimVoucher** function remains available as an alias, but now performs this same batch export instead of selecting only the latest submission. Export remains a manual action; no schedule is installed.
+Submissions can continue between people in the batch. People first submitting after the batch starts, or new claims arriving after their PDF was generated, are included by running the export again. Each run retains a separate PDF snapshot with week, workbook revision, and a unique suffix; previous PDFs are not overwritten. The old **exportLatestClaimVoucher** function remains available as an alias, but now performs this same batch export instead of selecting only the latest submission. This export entry point remains manual; the optional Sunday schedule is configured separately and is off by default.
 
 ## If a submission fails
 
 - An earlier setup bundle stopped with **The form currently has no response destination.** while reading a new form's destination. Replace `Code.gs` with the corrected bundle and rerun **setupClaimPipeline** in the same project. It reuses saved resources and links the register; keep Script Properties and existing resources intact. This fix does not change the manifest.
 - Check the **Claims** status and **Last error**, plus Apps Script **Executions**. The raw **Form Responses** tab is separate from processed Claims.
 - Run **retryPendingClaimSubmissions** after fixing a service/access problem. It attempts up to ten incomplete responses or pending cancellation updates per run, retaining reserved receipt numbers and stored file IDs. Each run continues after the last attempted work item and wraps around, so repeatedly invalid early submissions do not block later claims. Failed attempts advance this saved position too; completed and fully cancelled claims are skipped. If the cursor is absent from the current work list, selection restarts from the first pending item. Cancellation updates use saved claim data even when the raw Form response has been deleted.
-- Invalid date/amount, missing email, or an incorrect file count can fail before a Claims row is reserved. The raw response remains in Forms; retry output shows the error. Use a new valid submission for this test. There is no general correction interface yet.
+- Invalid date/amount, missing email, or an incorrect file count can fail before a Claims row is reserved. The raw response remains in Forms; retry output shows the error. Use the reviewed correction flow for supported answer errors, including the listed unrecorded response; preserve the original raw response. See the new-feature matrix below.
 - Conflicting full name/payment details for the same person/week are flagged for review. Previous details are not silently overwritten. Retrying alone cannot resolve that conflict; cancel incorrect claims and arrange corrected replacements with matching details, preserving the audit history.
 - Do not delete or edit Claims rows, State JSON, People, Weeks, generated helper tabs, or saved Script Properties. They hold the receipt sequence and recovery state. Hiding State JSON is for readability, not an access control.
 - **showClaimPipelineStatus** prints the setup links again.
 
-This is a test installation. Corrections use permanent cancellation and new submissions; editing saved answers, approval/payment states, closed-week handling, scheduled recovery, and selecting a past week from the PDF menu are not implemented. Rare failures between Google resource creation and saving its ID can leave an unused file/folder requiring review; the services do not provide one transaction across Forms, Drive, and Sheets. Keep event resources restricted to the finance IC during testing.
+This is a test installation. Reviewed corrections, cancellation/replacement and claimant regeneration are separate actions. Direct editing of response/register cells, approval/payment states, paid/closed-week enforcement and automatic correction/recovery scheduling remain unsupported. Rare failures between Google resource creation and saving its ID can leave an unused file/folder requiring review; the services do not provide one transaction across Forms, Drive, and Sheets. Keep event resources restricted to the finance IC during testing.
 
 Record the observed receipt numbers, workbook reuse, totals, upload owner/location, retry result, and PDF appearance. The independent second-finance-IC installation and simultaneous-submission cases remain additional live tests.
 
@@ -154,8 +158,33 @@ The blank template has the cancellation update installed, and its prompt/abort p
 
 1. Submit 12.50 and 7.25 for one person/week; export and retain the 19.75 PDF. Cancel receipt 1 with a reason. Check CANCELLED, unchanged number/payload/receipt link, UTC time, Cancelled by showing Not recorded, and UPDATED in S:V. The stable weekly workbook should have exactly one claim row, receipt 2 and total 7.25. Export a new 7.25 PDF and confirm the earlier PDF remains unchanged.
 2. Retry and replay the cancelled response: no revived claim, no receipt movement or new number. Submit a corrected replacement with a fresh upload; it receives the next event-wide number. Check other people/weeks were untouched.
-3. Cancel the remaining active claims. Check the zero-total NO ACTIVE CLAIMS notice, no current-week PDF for that person, and separate cancelled counts. Submit a replacement and check the same workbook is reused; corrected name/payment headers are allowed only after all conflicting active claims were cancelled.
+3. Cancel the remaining active claims. Check the zero-total NO ACTIVE CLAIMS notice, no current-week PDF for that person, and separate cancelled counts. Submit a replacement and check the same workbook is reused; a new submission may establish different headers after all conflicting active claims were cancelled. Separately test the reviewed correction flow for changing active headers without cancellation.
 4. Close each prompt or decline confirmation: no state change. Blank reasons, unknown numbers and another event's full reference must fail without cancellation.
 5. In disposable test resources only, interrupt voucher rebuilding/cleanup. Check the canonical claim stays CANCELLED with update PENDING and PDF export blocked. Restore the resource, retry, and verify UPDATED without changing the audit, number or file IDs. Check a failed claim without a weekly workbook can be cancelled without creating one.
 
-Earlier PDFs/printed submissions must be replaced manually. Past-week exports still require maintainer selection; cancellation does not reverse payments. Record native outcomes and the installed source fingerprint separately.
+Earlier PDFs/printed submissions must be replaced manually. Use Export another week’s PDFs for past weeks; cancellation does not reverse payments. Record native outcomes and the installed source fingerprint separately.
+
+## New-feature native acceptance
+
+This is a procedure for **0.3.0-preview.1**, not a record that Google testing passed. Use a separate synthetic installation, retain the installed source fingerprint/version and matching manifest, and record observed results in [live validation](live-validation.md). Keep private account/payment/upload evidence outside the repository. The historical earlier-build runs do not cover these extensions.
+
+| Case | Run and inspect | Required evidence |
+| --- | --- | --- |
+| Independent finance onboarding | Another intended finance IC follows Quick Start using only a fresh blank-template copy and their account. | Correct permissions, independent resources/trigger ownership, real browser response and reviewed PDF; note every point requiring assistance. |
+| Payment method | Submit separate PayNow/bank-account cases, then an old unspecified record and a conflicting same-week method. | Correct unused term struck through in sheet and PDF; unspecified remains unspecified; conflict requires review and does not silently change prior headers. |
+| Alternate currency | Set MYR/0.30; submit MYR50 and SGD12.50 with matching headers. | Original amount/currency/rate retained, SGD15.00 and12.50, combined27.50; original foreign context visible and readable. |
+| Rounding and limits | In a disposable event, exercise half-cent rounding, more than two amount decimals, rate precision, zero/overflow and conversion below one cent. | Exact accepted totals and clear rejection before an invalid payable row. |
+| Historical rate | Keep one recorded foreign claim and one unreserved/delayed response, then change rate. Retry/review them and submit a later response. | Saved claim retains rate; delayed response uses known original-time rate; later response uses new rate. Unknown earlier rate explicitly requires review. |
+| Past-week export | Export a recorded earlier week and current week twice each. | Correct week/person/amounts and new file IDs; earlier PDFs remain unchanged. No fallback to an unrelated latest week. |
+| PDF clipping | Reproduce bottom clipping of the **Prepared by / Payment approved by** row and test 1,2,30,31 claims, wrapped text and a page-boundary voucher. | Visual inspection of actual PDFs: all lines, final claims, total, signatures and page breaks readable; source master unchanged. An unavailable reproduction remains an explicit gap. |
+| Reviewed correction | Correct amount/description, then name/payment across several active same-week claims; include a raw rejected response needing multiple fields. | Preview/reason, original history, unchanged existing numbers, next number only for newly accepted response, correct active voucher and separate revised PDF. |
+| Stale/aborted correction | Cancel each prompt; then change relevant data between preview and confirmation in disposable resources. | Abort makes no edits; stale plan is rejected rather than overwriting newer state. Cancelled claims cannot be revived. |
+| Correction interruption | Introduce a controlled disposable render/access failure after saving correction work, then restore access and use Retry interrupted recovery. | Affected PDF blocked during pending work; resume preserves reason/history/numbers and yields one correct active voucher. |
+| Full regeneration | Give one synthetic person multiple weeks, foreign claims, corrections, a cancellation and prior PDFs; rebuild by collected email. | New person/workbook resources and receipt copies, correct active rows/totals, original resources/PDFs retained, no revived cancellation or reassigned number. |
+| Missing receipt and rebuild interruption | Make only a disposable source unavailable; interrupt and resume the rebuild. | Explicit missing-file/error report and export block while pending; no fabricated receipt, omitted active expense or duplicate numbering. |
+| Real Sunday trigger | Enable evening hour20 using Apply, close the workbook and observe actual clock-trigger execution. | Run approximately20–21SGT, owner/account recorded privately, PDFs and refreshed last-run result. A manual handler run is not clock-trigger evidence. |
+| Batches and continuation | Use more than ten people, one failed person and a run continuing across midnight in disposable tests. | Saved target week survives continuation, work resumes, bounded retries/visible partial failure, unchanged successful scheduled output skipped. |
+| Later Sunday changes | Submit/correct after the scheduled person's export, then manually export that week. | Fresh updated manual PDF; scheduled snapshot retained; late claim is not presented as included in the earlier snapshot. |
+| Schedule disable/copy/handover | Apply off; inspect trigger removal. Initialise a copied controller and review another operating account. | Disabled schedule stops new timer work; copy does not operate original event; no claim that sharing alone transfers triggers. |
+
+Also repeat existing setup/retry/cancellation/master-protection checks and simultaneous-submission cases. Local substitute tests and visually reviewed earlier builds cannot substitute for these native observations. Record every blocked/unrun case explicitly rather than treating it as a pass.

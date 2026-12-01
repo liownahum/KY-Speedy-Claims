@@ -1,8 +1,8 @@
 # KY Speedy Claims Developer Guide
 
-KY Speedy Claims is a Google Apps Script application for an event finance IC. It turns Google Form submissions into numbered receipt files, a persistent claims register, one voucher workbook per claimant/week, and PDFs for the current week's claimants.
+KY Speedy Claims is a Google Apps Script application for an event finance IC. It turns Google Form submissions into numbered receipt files, a persistent claims register, one voucher workbook per claimant/week, and retained PDF snapshots for a selected submission week.
 
-This guide describes the current source, including per-event categories and later additions, optional congregation collection, configurable event-folder placement, permanent claim cancellation, and weekly batch PDF export. Refer to the [User Guide](UserGuide.md) for operator instructions and the [decision log](decisions.md) for accepted requirements and unresolved production choices.
+This guide describes the local 0.3.0-preview.1 source, including categories, optional congregation, folder placement, PayNow/bank method, finance-rate alternate currency, correction/regeneration, cancellation, selected-week PDFs and optional Sunday scheduling. New-feature native Google acceptance remains outstanding. Refer to the [User Guide](UserGuide.md) for operator instructions and the [decision log](decisions.md) for accepted requirements and unresolved production choices.
 
 ## Contents
 
@@ -95,13 +95,15 @@ The architecture diagram shows calls/responsibilities between JavaScript modules
 | Voucher planning | [VoucherCore.js](../src/VoucherCore.js): `plan`, `literal`, `pdfQuery` | Integer-cent totals, worksheet/print coordinates, literal text, row sizing, and PDF query settings. |
 | Voucher rendering/export | [Voucher.gs](../src/Voucher.gs): `VoucherRenderer.render`, `exportPdf`, `templateOptions` | Validate the official layout, resize/fill a disposable worksheet, verify totals, and save valid PDF responses. |
 | Prototype/import support | [Prototype.gs](../src/Prototype.gs): `runVoucherPrototype`, `prototypeXlsxImporter_` | Synthetic renderer checks and Drive v2/v3 XLSX import selection. |
+| Recovery | `ClaimRecovery.js` / `ClaimRecovery.gs`: preview, journal and resume APIs | Reviewed corrections, original-response validation and replacement-person reconstruction. |
+| Scheduled exports | `ClaimExports.gs`: configure/run/continue APIs | Event-owned Sunday clock trigger, bounded durable batches and unchanged-output deduplication. |
 | Guided setup | [SetupWorkbook.gs](../src/SetupWorkbook.gs): `onOpen`, setup/activation/status/retry/cancellation/export menu actions | Bind a copied controller to its own project, adapt editable event/category settings, require form checks, and display links/results. |
 
 `ClaimCore`, `ClaimProcessor`, and `VoucherCore` are JavaScript modules shared with Node. Their CommonJS export guards are inactive in Apps Script. Other `.gs` modules rely on Apps Script globals. The fixed bundle order makes those globals available together in `Code.gs`.
 
 ### Runtime entry points and call paths
 
-Each event is one script project. Execution starts from a spreadsheet menu action or the installed form-submit trigger; there is no continuously running application server or scheduled recovery worker. The following paths show the main calls; store reads/writes and validation helpers also run within them.
+Each event is one script project. Execution starts from a spreadsheet menu action, the installed form-submit trigger or an optional export clock trigger. There is no continuously running application server. Scheduled PDF batches read their checkpoints from saved state; correction/regeneration retries are operator actions. The following paths show the main calls; store reads/writes and validation helpers also run within them.
 
 | Trigger or action | Main call path |
 | --- | --- |
@@ -114,7 +116,11 @@ Each event is one script project. Execution starts from a spreadsheet menu actio
 | Render a non-empty week | `renderWeek` → copy pristine worksheet → `VoucherRenderer.render` → `VoucherCore.plan` and row-height calculations → total verification → persist active pointer/revision → cleanup/activate. |
 | Retry | `retryClaimEvent` → `retryPendingClaimSubmissions` → `claimPendingRetries_` → `claimRetryResponse_` → normal processor replay or `ClaimProcessor.repairCancellation`. |
 | Cancel claim | `cancelClaimEvent` → prompts/confirmation → `cancelClaimSubmission` under `claimLock_` → `ClaimProcessor.cancel` → `repairCancellation` → `rebuildCancelledWeek` → `renderWeek`. |
-| Export PDFs | `exportClaimEvent` → `exportWeeklyClaimVouchers` → separately locked `claimExportPersonWeek_` calls → `VoucherRenderer.exportPdf` → `VoucherCore.pdfQuery` → export request/PDF validation → save file. |
+| Export PDFs | `exportClaimEvent` or `exportPreviousClaimEvent` → `exportWeeklyClaimVouchers` → separately locked `claimExportPersonWeek_` calls → `VoucherRenderer.exportPdf` → `VoucherCore.pdfQuery` → export request/PDF validation → save file. |
+| Sunday export | `exportScheduledClaimVouchers` / `continueScheduledClaimVouchers` → `claimRunScheduledExports_` → saved ExportRuns checkpoint and `claimExportPersonWeek_` with scheduled fingerprint deduplication. |
+| Correct claim | `correctClaimEvent` → `previewClaimCorrection` → `ClaimRecovery.preview`; after confirmation, `applyClaimCorrection` → `ClaimRecovery.createCorrection` → `resume`. |
+| Regenerate person | `regenerateClaimEvent` → `previewClaimantRegeneration`; after confirmation, `regenerateClaimantClaims` → `ClaimRecovery.createRegeneration` → `resume` → file-port `regeneratePerson`. |
+| Retry recovery | `retryClaimRecoveryEvent` → `retryClaimRecovery` → pending recovery jobs → `ClaimRecovery.resume`. |
 
 `setupClaimPipeline()` and `activateClaimPipeline()` are public lock-taking wrappers. Their trailing-underscore variants let the guided installer call the implementation while already holding that lock. The underscore is an internal-function convention, not a permission check. `claimSetupAction_` validates the bound controller, catches action errors and returns an ERROR result with a toast/status message; the processing layer throws errors after attempting to save its recovery state.
 
@@ -132,12 +138,12 @@ The following are plain data records and contracts, not database tables or Java 
 
 | Record | Key | Important fields |
 | --- | --- | --- |
-| Installation configuration | One Script Property per project | `version`, `eventId`, `eventCode`, `eventTitle`, `timezone`, resource IDs, allowed congregations, question IDs, `uploadQuestionId`, `active`, optional `parentFolderId`. |
-| Claim | Google response `id` | `personKey`, `submittedAt`, `week`, `payload`, `receiptNumber`, `reference`, `status`, `receiptsReady`, error and file links; optional `cancellation: {reason, at, by, pending}`. |
+| Installation configuration | One Script Property per project | `version`, `eventId`, `eventCode`, `eventTitle`, `timezone`, resource IDs, allowed congregations, question IDs, `uploadQuestionId`, `active`, optional `parentFolderId`, `alternateCurrency`, `exchangeRate`, `detailsRequiredAfter`. |
+| Claim | Google response `id` | `personKey`, `submittedAt`, `week`, `payload`, `receiptNumber`, `reference`, `status`, `receiptsReady`, error and file links; optional `cancellation: {reason, at, by, pending}`, correction history and pending recovery markers. |
 | Person metadata | `personKey` | First recorded name, claimant folder ID, receipt-folder ID. |
 | Week metadata | `personKey + '|' + week` | Workbook ID, name/payment snapshot, revision, rendered-sheet metadata, payload fingerprint, and owned sheet IDs pending cleanup. |
 
-The claim payload stores email, name, payment details, purchase date, description, congregation, amount in integer cents, and uploaded file ID. Installation scope supplies the event identity; claims are not pooled across script projects.
+The claim payload stores email, name, payment details, purchase date, description, congregation, SGD amount in integer cents and uploaded file ID. New claims also snapshot `paymentType` when known, `currency`, `originalAmountCents` and canonical decimal-string `exchangeRate`; historical records remain readable without these additive fields. Installation scope supplies the event identity; claims are not pooled across script projects.
 
 Identity rules:
 
@@ -155,8 +161,11 @@ Identity rules:
 | --- | --- |
 | Script Property `KY_CLAIM_PIPELINE` | Serialised installation configuration. |
 | Script Property `KY_CLAIM_RETRY_CURSOR` | Last attempted response ID for fair manual retry selection. |
-| Register Claims tab | A:O retain response ID through State JSON at O; P:R add category, letter and receipt type; S:V add cancellation reason, UTC timestamp, actor and voucher-update state. Existing rows are not rewritten on header upgrade; occupied or unlabelled extension data stops for review. |
-| Register People/Weeks tabs | `Key` and `State JSON` metadata entries. |
+| Register Claims tab | A:O retain response ID through State JSON at O; P:R add category, letter and receipt type; S:V add cancellation reason, UTC timestamp, actor and voucher-update state; W:Z add payment method, original currency, original amount and SGD per original unit. Existing rows are not rewritten on header upgrade; occupied or unlabelled extension data stops for review. |
+| Register People/Weeks tabs | `Key` and `State JSON` metadata entries; Weeks can carry `recoveryPending` and `scheduledExport` markers. |
+| Register Recovery/RecoveryParts/RecoveryPeople | Recovery job index/journals, bounded text chunks and person-level regeneration exclusion. |
+| Register ExportRuns | Durable scheduled batch cursor, target week and counts. |
+| Script Property `KY_CLAIM_EXPORT_SCHEDULE` | Event/script-owned schedule settings and latest automatic result. |
 | Linked raw form-response tab | Google's original response destination, separate from processed Claims. |
 | Drive | Pristine template copy, claimant folders, original receipt files, weekly workbooks, and exported PDFs. |
 
@@ -183,7 +192,7 @@ For a new/incomplete installation it:
 3. Validates the template and saves its congregation options.
 4. Creates/reuses the register, initialises its tabs, and moves it into the claims root.
 5. Creates/reuses the form, enables email collection, and keeps the unfinished form closed.
-6. Creates/reuses five required text questions and reconciles the optional Congregation dropdown.
+6. Creates/reuses five required text questions, required payment/currency lists and the optional Congregation dropdown.
 7. Links the form to the register unless a different response destination requires review.
 
 A new unlinked form can throw when `getDestinationId()` is read. Only the known absent-destination error is handled as an unlinked form; other access/service errors propagate.
@@ -232,6 +241,14 @@ Workspace Shared Drives are excluded because the form uses file uploads. A norma
 When enabled, the question is required and uses the template's congregation options. When disabled, it is removed and `claimInput_` supplies Youth instead of an answer. Youth must be present in the template options before removal. Ambiguous duplicate questions or an unexpected enabled-question type require review.
 
 Question presence in saved configuration is the applied mode. Editing the property alone does not change response extraction until setup/activation applies it. Unreserved historical responses use the applied mode; already saved claims reuse their stored payload on retry. There is no blanket rewrite of previous congregations.
+
+### Generated claimant-form wording
+
+Version `0.2.0-preview.4` uses the supplied event form as the wording reference. A new form is titled `<event title> Claims Submission Form`; its greeting uses the configured event title and a generic event-team/finance-IC contact rather than hardcoding YO Camp or a particular organiser. Categories remain event-configured. New text labels include Full name as per NRIC and PayNow Number or Bank A/c number, with purchase-date, short-description, amount and category guidance. Receipt guidance covers paper-receipt photos, e-receipts and the purchase date/items/merchant/total a receipt should show. The confirmation acknowledges receipt without implying approval or payment. Identity, required field types and canonical input formats remain unchanged.
+
+`claimFormFields_` defines text-field titles/help and legacy-title aliases for setup recovery. `claimConfigureFormWording_` applies missing guidance and upgrades recognised legacy default labels, title/description/confirmation and help, while retaining custom text and saved question IDs. It runs during initial preparation, active setup and activation; the active setup path leaves the form open and trigger intact. New text items use the new labels, while an interrupted setup can recover either old or new labels without duplication. A generic Forms `Item.setHelpText` updates the one manually added upload question when its help is blank; it does not create the upload item or inspect/change Required/type/count/size settings. Finance still checks those settings and Verified email collection manually. No new permission is added.
+
+The sample-submission path belongs in a separate test event. Production setup guidance directs the IC to inspect the claimant form and use a fresh blank-template copy for the actual event after testing; cancelling a sample in a real event does not release its receipt number. Updating the blank template only affects future copies, not script code already copied into other event installations. Existing installations require their own Code.gs update, then Prepare to apply recognised defaults; custom wording is preserved.
 
 ### Submission processing and receipt allocation
 
@@ -284,23 +301,29 @@ Week metadata is looked up by claimant/week key. A new workbook's ID is saved be
 
 The initial 30-row full template is a starting layout, not a claim limit. The supported source worksheet is `Payment Voucher (full)`. The renderer checks anchor labels, blank/unmerged input areas, the original total formula, and seven unique/nonblank congregation helper entries in `X10:X16`.
 
-Rendering preserves helper values and clean row styling in a new helper sheet before whole-row deletion can shift the original cells. It clears stale validations, resizes the claim section, restores strict congregation validation, fills literal text/amounts, moves the total/footer, and verifies the recalculated cent total. It sets header/row heights and wrapping; a calculated required height over 400 pixels is rejected for review rather than silently truncated.
+Rendering preserves helper values and clean row styling in a new helper sheet before whole-row deletion can shift the original cells. It clears stale validations, resizes the claim section, restores strict congregation validation, fills literal text/amounts, moves the total/footer, and verifies the recalculated cent total. It sets header/row heights and wrapping; a calculated required height over 400 pixels is rejected for review rather than silently truncated. The local layout changes add wrapped-row and footer padding and a larger bottom margin. They do not establish that the user-reported bottom clipping of the Prepared by / Payment approved by row is fixed in the native PDF; retain that acceptance case.
 
 `renderWeek` copies a pristine voucher tab to a unique staging tab in the existing weekly workbook. After a successful render/total check it saves the new rendered pointer, fingerprint, revision, and previous owned sheet IDs. Only then does it delete previous owned sheets and known reserved staging/helper garbage. It preserves unrelated non-reserved tabs. Activation uses an available name such as `Voucher (2)` if an unrelated tab already occupies `Voucher`.
 
 Before pointer publication, the prior voucher is retained. After publication, retry can reuse the committed render and finish cleanup. An exception during persistence can have an unknown acknowledgement: reload canonical Weeks metadata before deciding whether publication happened. The payload fingerprint is `JSON.stringify(payload)` for equality/replay detection; it is not a cryptographic integrity check.
 
-### Current-week PDF export
+### Current and selected-week PDF export
 
-`exportWeeklyClaimVouchers` fixes the week at invocation using the current Singapore-local date. It selects unique claimant keys from saved records in that week under a short lock. It then takes/releases the lock separately for each person's export, allowing submissions between people.
+`exportWeeklyClaimVouchers(selectedWeek)` defaults to the current Singapore-local submission week. An explicit date must be a valid Monday in YYYY-MM-DD format; `getClaimExportWeeks` supplies recorded weeks for the guided selector. The batch selects unique claimant keys for that week under a short lock, then takes/releases the lock separately for each person.
 
-For each selected person, `claimExportPersonWeek_` reloads their current-week records. A pending cancellation voucher update blocks export. Fully cancelled records are then excluded; no active records means `SKIPPED`, and any remaining non-`DONE` or non-receipt-ready record blocks that person's PDF. Fully cancelled-only weeks are omitted from batch selection. The helper requires person/week/render metadata and an exact fingerprint match with the reconstructed canonical payload.
+`claimExportPersonWeek_` checks cancellation and recovery blocks, excludes completed cancellations, and requires every active claim to be DONE and receipt-ready. It requires person/week/render metadata and exact equality between the stored fingerprint and the current canonical weekly payload. A fully cancelled week is skipped; incomplete data must not silently produce a partial voucher.
 
-The exporter uses the existing workbook's rendered sheet/range and saves a new revision/UUID-named PDF into that person's folder. It does not create empty people/week resources. Other weeks' claims do not affect eligibility. Failures become per-person `ERROR` results, while the batch continues. The final summary includes counts and all results; individual results are logged as each person finishes.
+Each manual export saves a new revision/UUID PDF and retains earlier snapshots. A failure becomes a per-person ERROR; other people continue. `exportLatestClaimVoucher` remains a current-week compatibility alias. Selection is a snapshot: later arrivals may need another export. Manual batches are not resumable jobs; inspect files/results after interruption before rerunning.
 
-`VoucherRenderer.exportPdf` flushes Sheets, requests only the selected sheet/range as A4 portrait fit-to-width with frozen-row repetition disabled, then requires HTTP 200, a PDF content type, and a `%PDF-` signature before saving. Every result retains `needsPrintReview: true`.
+`VoucherRenderer.exportPdf` flushes Sheets, requests the selected sheet/range as A4 portrait fit-to-width without repeated frozen rows, and requires HTTP 200, a PDF content type and `%PDF-` signature before saving. `needsPrintReview` remains true. The payment label uses partial rich-text strikethrough for the unselected Bank A/c or PayNow term; legacy unspecified payment types leave both terms unchanged.
 
-`exportLatestClaimVoucher` delegates to the batch function for compatibility. Export does not install a schedule, select a past week, replace previous PDFs, or keep a resumable export cursor. People added after selection and claims arriving after their person's export need a subsequent run. Long batches can be interrupted by Google quotas/runtime limits after some PDFs have already been saved.
+### Optional Sunday export schedule
+
+`ClaimExports.gs` implements `configureWeeklyClaimExport(enabled, hour)`, `getWeeklyClaimExportSettings`, `exportScheduledClaimVouchers` and `continueScheduledClaimVouchers`. Configuration requires an active event when enabling, supports Sunday evening hours 18–23 and defaults to 20 in Asia/Singapore. The guided fields are B38/B39; an explicit Apply action creates/replaces the clock trigger. No additional OAuth scope or continuously running process is required. Trigger timing is approximate and execution uses the creator's account.
+
+The scheduler saves event/script ownership in `KY_CLAIM_EXPORT_SCHEDULE` and a target week/cursor in ExportRuns. A continuation retains its original Sunday week past midnight. Batches handle at most ten people per execution and checkpoint each person; another short-lived clock trigger continues remaining work. Failed people receive bounded retry passes. No timer calls spreadsheet UI.
+
+A successful scheduled export saves a fingerprint derived from the workbook ID, revision, rendered metadata and canonical payload; unchanged scheduled retries skip it. Manual exports bypass this deduplication. A crash after PDF creation but before its success marker can still leave an extra snapshot; no exactly-once Google transaction is promised. Latest results are visible through refreshed setup status. A Sunday evening export is not a complete-week freeze: later claims/corrections require manual re-export.
 
 ### Retry selection and concurrency
 
@@ -312,19 +335,31 @@ Each attempt reloads configuration and processes under its own lock. A `finally`
 
 ### Permanent claim cancellation
 
-`cancelClaimSubmission(receipt, reason)` resolves an event-local receipt number or exact full reference under `claimLock_`. `ClaimProcessor.cancel` requires a reason of 1–500 characters and saves `CANCELLED` with immutable cancellation reason, UTC time and `pending: true` **before** rebuilding. The user chose to keep the existing permissions: no operator identity API is called, `by` remains empty for new cancellations, and the register displays Not recorded. The manifest has no new scope; the effective/trigger owner's identity is never substituted. The original payload, amount, number, receipt and weekly file links are retained. Repeated cancellations preserve the original audit, and `process` treats CANCELLED as terminal. A corrected submission needs a fresh upload/file ID and receives the next event-wide number; it follows its own submission week. Replacement linking and undo are not implemented.
+`cancelClaimSubmission(receipt, reason)` resolves an event-local receipt number or exact full reference under `claimLock_`. `ClaimProcessor.cancel` requires a reason of 1–500 characters and saves `CANCELLED` with immutable cancellation reason, UTC time and `pending: true` **before** rebuilding. The user chose to keep the existing permissions: no operator identity API is called, `by` remains empty for new cancellations, and the register displays Not recorded. The manifest has no new scope; the effective/trigger owner's identity is never substituted. The original payload, amount, number, receipt and weekly file links are retained. Repeated cancellations preserve the original audit, and `process` treats CANCELLED as terminal. A separate replacement submission needs a fresh upload/file ID and receives the next event-wide number; it follows its own submission week. Replacement linking and undo are not implemented.
 
 `weeklyPayload` excludes CANCELLED records regardless of `receiptsReady`. `rebuildCancelledWeek` reloads existing week metadata and stages the reduced voucher in the same workbook. With no receipt-ready active claims, it publishes a verified zero-total **NO ACTIVE CLAIMS — DO NOT SUBMIT** notice instead of passing an empty claim list to the voucher renderer. The same pointer/cleanup recovery applies. If cancellation occurred before any weekly workbook existed, no workbook is created; a saved file link with missing metadata stops for review.
 
-After rebuilding and cleanup, the processor saves `pending: false`. Failure leaves the status CANCELLED with a pending update and bounded error; retry repairs from canonical data even without the raw Form response. Export blocks while any cancellation update in that person/week is pending. An old physical worksheet can remain after a failed rebuild, so it must not be printed; use Last error and the cancellation update column to resolve it. Existing PDF snapshots are retained and never silently rewritten. The operator must replace earlier printed/submitted versions, and request maintainer help for past-week PDF selection. Cancellation does not reverse or track a payment.
+After rebuilding and cleanup, the processor saves `pending: false`. Failure leaves the status CANCELLED with a pending update and bounded error; retry repairs from canonical data even without the raw Form response. Export blocks while any cancellation update in that person/week is pending. An old physical worksheet can remain after a failed rebuild, so it must not be printed; use Last error and the cancellation update column to resolve it. Existing PDF snapshots are retained and never silently rewritten. The operator must replace earlier printed/submitted versions, and select the affected week from Export another week’s PDFs when necessary. Cancellation does not reverse or track a payment.
 
 `cancelClaimEvent` adds the guided menu flow: receipt/reference, reason, then confirmation displaying claimant, week, description and amount. UI prompts hold no lock because Google suspends execution for them; the final action reloads state under its own lock. Binding/copy guards remain. There is no finance-role permission layer: access relies on the installation's restricted admin workbooks/folders. Do not infer new or inherited sharing restrictions from the presence of the menu.
 
 ### Amounts and input boundaries
 
-Amounts are parsed from a positive decimal string with at most two fraction digits into integer cents. Each amount and the voucher total are limited to `1,000,000,000,000` cents for supported spreadsheet precision. Totals are checked again after native Sheets calculation. Currency conversion is not implemented.
+Amounts are parsed from a positive decimal string with at most two fraction digits into integer cents. Each amount and the voucher total are limited to `1,000,000,000,000` cents for supported spreadsheet precision. Totals are checked again after native Sheets calculation. `ClaimCore.amountSnapshot` converts original cents using the finance-set decimal-string rate, with exact intermediate integer arithmetic and half-up cent rounding. Rates allow up to six decimal places, must be positive and at most 1000000; conversion below one cent or beyond the supported amount limit fails. The original amount/currency/rate are saved with the claim, while voucher amounts and totals remain SGD. `currencySettings` normalises the one optional alternate code. Prepare/activation apply settings from `PIPELINE_ALTERNATE_CURRENCY` and `PIPELINE_EXCHANGE_RATE`; changing them does not revalue stored records. A same-currency correction retains the historical rate. The applied configuration keeps append-only `currencyHistory` entries with UTC `effectiveAt` values. A delayed unreserved foreign response resolves the known rate at its original submission time; a response predating the earliest applicable rate stops for finance review. Historical records/corrections in the same currency keep their saved rate. Rate history is never silently pruned: prospective configuration is guarded at 8000 UTF-8 bytes and save at 8500, below the property capacity. Maintainer helper calls without a submission timestamp/previous payload can explicitly calculate the current configured rate; this is not an automatic upgrade.
 
 Claim limits include email 254 characters, full name/payment details 200 each, item description 1,000, and congregation 100. Dates use valid `YYYY-MM-DD` calendar dates. The synthetic prototype permits sample sizes 1–200; that runner guard is not a production per-week claim limit.
+
+### Reviewed correction and claimant regeneration
+
+`ClaimRecovery.js` is the pure orchestration/state module and `ClaimRecovery.gs` supplies locked Google adapters. `listClaimCorrectionCandidates` includes saved non-cancelled claims and original responses without a register record. The menu accepts a receipt/reference or a displayed rejected-response choice, supports multiple selected fields, shows a bounded preview of selected field changes and the total affected-claim count, and requires a reason. The saved plan/journal carries the complete affected payloads. Direct edits to raw response-sheet cells are not an input API.
+
+`ClaimRecovery.preview` validates allowed changes and projected same-week header consistency. Name, payment details and method corrections apply to all active claims for that person/week; claim-level fields apply to the selected response. Immutable identity, submission week, receipt number and file IDs are not arbitrary correction fields. Preview tokens include relevant records/settings; application rereads current state and original raw responses, rejecting a stale preview before writing.
+
+Correction journals retain original/before/after values, UTC time and reason. They do not request operator identity. The journal starts PREPARED without canonical effects; activation checks that saved source records still match, then publishes the blocks and PENDING phase. A stale prepared operation enters ABORTING/ABORTED and clears only its own blocks. Imported response numbers reconcile against the live ledger at canonical reservation. The journal and week block are published before group updates. Resume reapplies the desired records, files available receipts, forces a fresh staged render and marks records DONE only after successful work. An accepted formerly unrecorded response receives the next event-wide number; existing numbers stay fixed. Cancelled records cannot be corrected back to active.
+
+Regeneration uses canonical records first, preserving corrections, cancellations and historical conversion snapshots. It also validates raw responses not yet recorded, previews processable imports and reports invalid unrecorded responses. The regeneration adapters preflight canonical and import receipt sources during preview and again before journaling; missing/trashed/unsupported sources prevent starting a new operation. A file becoming unavailable later still leaves a resumable, blocked recovery requiring restoration. `regeneratePerson` creates replacement person resources, copies available receipt bytes and reconstructs weekly workbooks while retaining original folders/files/PDFs. It publishes replacement references through journaled steps. Permanently missing bytes cannot be fabricated. Review reported omissions/errors rather than assuming DONE proves every raw response was accepted.
+
+Recovery journals use Recovery, RecoveryParts and RecoveryPeople metadata with bounded chunks for large saved job text. Person/week pending markers block conflicting processing and exports. After all canonical effects, APPLIED is saved before unblocking; an APPLIED retry only cleans up its own blocks and cannot replay stale values over subsequent claims or cancellations. `retryClaimRecovery` resumes up to ten incomplete jobs in one invocation; it is separate from the response retry cursor. These checkpoints improve recoverability but are not a cross-service transaction or proof of every failure boundary. See the [Recovery Guide](RecoveryGuide.md) and new native acceptance matrix.
 
 ## Design considerations
 
@@ -336,16 +371,16 @@ Claim limits include email 254 characters, full name/payment details 200 each, i
 | Weekly updates | Reconstruct from canonical receipt-ready records and stage a fresh worksheet in a stable workbook. | Appending directly is simpler, but uncertain retries can duplicate rows and partial renders can damage the only usable voucher. |
 | Configuration | Script Properties remain canonical; the setup-workbook preview maps its editable event fields into them. | Direct property editing remains available to maintainers. The guided path guards copies against inherited installation IDs and preserves existing same-project state. |
 | Folder placement | Move one claims root rather than recreate descendant resources. | Copying/rebuilding would require reconciling every file ID, link, trigger, and receipt record. |
-| PDF scope | Batch all current-week claimants and isolate per-person failures. | Selecting only the latest record omits other claimants and can select an older week. |
+| PDF scope | Batch all claimants in the selected/current week and isolate per-person failures. | Selecting only the latest record omits other claimants and can select an older week. |
 | PDF retention | Keep separately named snapshots, preserving previous exports. | Replacement simplifies folder contents but needs an accepted correction/submission-retention policy. |
 
-Unresolved production decisions include voucher Date policy, approval/payment and closed-week handling, and any additional pagination requirements. Cancellation and new submissions provide the accepted correction path in D18; this does not define reopening paid/closed weeks. Consult [decisions](decisions.md) and [requirements](requirements.md).
+Unresolved production decisions include voucher Date policy, approval/payment and closed-week handling, and any additional pagination requirements. D18 cancellation/replacement remains available alongside reviewed correction and reconstruction; this does not define reopening paid/closed weeks. Consult [decisions](decisions.md) and [requirements](requirements.md).
 
 ## Documentation logging testing and operations
 
 ### Documentation
 
-Keep operator workflows in [UserGuide.md](UserGuide.md), architecture/recovery contracts here, and acceptance evidence in [live-validation.md](live-validation.md). The [form test guide](form-pipeline-test.md) remains a focused execution checklist. [Iterations](iterations.md) records historical builds; the [roadmap](roadmap.md) separates implementation from remaining acceptance work.
+Keep [UserGuide.md](UserGuide.md) as the central finance reference, [QuickStart.md](QuickStart.md) for onboarding, [ClaimantGuide.md](ClaimantGuide.md) for submitters, [RecoveryGuide.md](RecoveryGuide.md) for repair decisions and [HandoverGuide.md](HandoverGuide.md) for updates/ownership/closure. Architecture/contracts belong here; actual observed acceptance evidence belongs in [live-validation.md](live-validation.md). The [form test guide](form-pipeline-test.md) remains a focused execution checklist. [Iterations](iterations.md) records historical builds; the [roadmap](roadmap.md) separates implementation from remaining acceptance work.
 
 Diagram sources are in `docs/diagrams/`; regenerate SVGs with Graphviz, for example:
 
@@ -374,7 +409,11 @@ For existing standalone installations, choose a public function in the Apps Scri
 | `showClaimPipelineStatus` | Log resource links and applied settings. |
 | `retryPendingClaimSubmissions` | Attempt up to ten incomplete responses or pending cancellation voucher repairs. |
 | `cancelClaimSubmission(receipt, reason)` | Permanently cancel an event receipt number/reference and rebuild its active voucher. |
-| `exportWeeklyClaimVouchers` | Export PDFs for all current-week claimants. |
+| `exportWeeklyClaimVouchers(selectedWeek)` | Export current-week PDFs by default or a specified Monday date. |
+| `configureWeeklyClaimExport(enabled, hour)` | Apply or disable the Sunday schedule; evening hour 18–23, default20. |
+| `previewClaimCorrection` / `applyClaimCorrection` | Review and apply a reasoned, stale-checked correction. |
+| `previewClaimantRegeneration` / `regenerateClaimantClaims` | Review and reconstruct a person's resources. |
+| `retryClaimRecovery` | Resume pending correction/regeneration journals. |
 | `exportLatestClaimVoucher` | Compatibility alias for the same weekly batch. |
 
 Do not run `onClaimFormSubmit` manually; it requires the actual form-submit event. `runVoucherPrototype` is a separate synthetic renderer test. Functions ending in `_` are internal helpers.
@@ -382,6 +421,8 @@ Do not run `onClaimFormSubmit` manually; it requires the actual form-submit even
 For an update, retain the previous bundle, replace the complete Code.gs in the **same project**, avoid duplicate program files, and install the matching manifest if it changed. Keep Script Properties, register metadata and event resources intact. Apply folder/congregation settings through setup, verify links/settings and one submission trigger, then submit a synthetic test and review processing/PDF results. Updating the repository or blank workbook does not update existing installations. A standalone project cannot become spreadsheet-bound simply by moving its project file; migration and account handover need separate review.
 
 ### Automated checks
+
+For the ordered finance-user acceptance sequence and private sign-off record, use [Rollout Test Plan](RolloutTestPlan.md) and [Rollout Test Results](RolloutTestResults.md). Native manual cases remain NOT RUN until actual evidence is recorded.
 
 CI runs source/link checks, tests, and all three bundle-guide modes:
 
@@ -393,7 +434,7 @@ npm run bundle -- --pipeline
 npm run bundle -- --installer
 ```
 
-The current suite has 167 individual tests across ten files. Some environments report only ten file-level results for `npm test`; run a file directly to see its individual cases, for example `node test/setup-workbook.test.js`.
+Use the current test output for release counts; historical counts apply only to their recorded builds. Some environments report only file-level results for `npm test`; run a file directly to see its individual cases, for example `node test/setup-workbook.test.js`.
 
 | Test file | Principal coverage |
 | --- | --- |
@@ -416,7 +457,7 @@ Keep local/public source, installed Apps Script code, and generated bundles dist
 
 Use the supplied Drive API version unless a deliberate change is needed; the importer chooses an available v3 `create` or v2 `insert` before upload and does not repeat an uncertain upload through another API. Do not add dependencies, automatic cleanup, publishing, or permissions as incidental maintenance.
 
-Google's [service quotas](https://developers.google.com/apps-script/guides/services/quotas) apply. Ledger reads scan existing rows, and batch export reloads records per person. There is no measured production throughput guarantee or automatic export-resume mechanism. Test realistic event sizes before promising a capacity or completion time.
+Google's [service quotas](https://developers.google.com/apps-script/guides/services/quotas) apply. Ledger reads scan existing rows, and batch export reloads records per person. There is no measured production throughput guarantee. The optional scheduler resumes bounded batches; manual exports still require result/file review after interruption. Test realistic event sizes before promising a capacity or completion time.
 
 ## Appendix requirements
 

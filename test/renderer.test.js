@@ -184,3 +184,43 @@ test('PDF export refuses print metadata for a different workbook', () => {
   assert.throws(() => runtime(env).renderer.exportPdf(workbook, { spreadsheetId: 'different' }, folder, 'x.pdf'), /different workbook/);
   assert.equal(calls.length, 0);
 });
+
+test('payment choice strikes only the unchosen label and retains official header text',()=>{
+ for(const [paymentType,removed] of [['PayNow','Bank A/c'],['Bank account','PayNow']]) {
+  const {workbook,sheet}=fixture(); const payload=core.sample(1);payload.paymentType=paymentType;
+  const label=sheet.getRange('F8').getValue();runtime().renderer.render(workbook,payload,'original-master');
+  assert.equal(sheet.getRange('F8').getValue(),label);
+  const rich=sheet.cells.get('8,6').richText;
+  assert.ok(rich,'payment label needs rich text');
+  assert.equal(rich.text.slice(rich.spans[0].start,rich.spans[0].end),removed);
+  assert.equal(rich.spans[0].style.strikethrough,true);assert.equal(rich.style.strikethrough,false);
+ }
+});
+test('footer labels receive print-height padding without extending print bounds or changing positions',()=>{
+ const {workbook,sheet}=fixture(),payload=core.sample(2),plan=core.plan(payload);
+ sheet.setRowHeight(plan.signatureRow+2,17);
+ runtime().renderer.render(workbook,payload,'original-master');
+ assert.ok(sheet.getRowHeight(plan.signatureRow+2)>=31,'verified-by row must fit 12-point text with padding');
+ assert.equal(sheet.getRange(`B${plan.signatureRow+2}`).getValue(),'Verified by  :');
+ assert.equal(core.plan(payload).lastPrintRow,plan.lastPrintRow);
+});
+
+test('legacy vouchers retain both payment labels and unknown types fail before mutations',()=>{
+ const model=fixture();runtime().renderer.render(model.workbook,core.sample(1),'original-master');
+ assert.equal(model.sheet.cells.get('8,6').richText,undefined);
+ const bad=fixture(),payload=core.sample(1);payload.paymentType='Cash';
+ assert.throws(()=>runtime().renderer.render(bad.workbook,payload,'original-master'),/payment method/);
+ assert.deepEqual(bad.workbook.mutations,[]);
+});
+
+test('Prepared by and Payment approved by share a padded row that fits imported descenders',()=>{
+ const {workbook,sheet}=fixture(),payload=core.sample(2),plan=core.plan(payload);
+ // Set these on the pristine footer; row deletion relocates them with the labels.
+ sheet.setRowHeight(43,17);sheet.fontSizes.set('43,2',18);sheet.fontSizes.set('43,6',18);
+ runtime().renderer.render(workbook,payload,'original-master');
+ assert.equal(sheet.getRange(`B${plan.signatureRow}`).getValue(),'Prepared by  :');
+ assert.equal(sheet.getRange(`F${plan.signatureRow}`).getValue(),'Payment approved by  :');
+ assert.equal(sheet.getRange(`B${plan.signatureRow}`).getFontSize(),18);
+ assert.ok(sheet.getRowHeight(plan.signatureRow)>=12+Math.ceil(sheet.getRange(`B${plan.signatureRow}`).getFontSize()*4/3*1.4));
+ assert.ok(sheet.getRowHeight(plan.signatureRow)>=12+Math.ceil(sheet.getRange(`F${plan.signatureRow}`).getFontSize()*4/3*1.4));
+});

@@ -35,6 +35,7 @@ class Range {
     return this;
   }
   setValue(value) { return this.setValues([[value]]); }
+  setRichTextValue(richText) { this.setValue(richText.text); this.sheet.cells.get(`${this.row},${this.col}`).richText=richText; return this; }
   setFormula(formula) {
     this.sheet.workbook.mutations.push(['formula', this.row, this.col]);
     this.sheet.cells.set(`${this.row},${this.col}`, { formula });
@@ -126,6 +127,19 @@ class Sheet {
       shiftedRules.set(`${next},${col}`, rule);
     }
     this.validationRules = shiftedRules;
+    const shiftedFonts = new Map();
+    for (const [key, value] of this.fontSizes) {
+      const [row,col]=key.split(',').map(Number);
+      if(removing && row>=start && row<start+count) continue;
+      shiftedFonts.set(`${row>=start?row+(removing?-count:count):row},${col}`,value);
+    }
+    this.fontSizes=shiftedFonts;
+    const shiftedHeights=new Map();
+    for(const [row,value] of this.rowHeights) {
+      if(removing && row>=start && row<start+count) continue;
+      shiftedHeights.set(row>=start?row+(removing?-count:count):row,value);
+    }
+    this.rowHeights=shiftedHeights;
   }
   deleteRows(start, count) { this.workbook.mutations.push(['deleteRows', start, count]); this.shift(start, count, true); }
   insertRowsBefore(start, count) { this.workbook.mutations.push(['insertRows', start, count]); this.shift(start, count, false); }
@@ -179,6 +193,8 @@ function fixture() {
 
 function spreadsheetService() {
   return {
+    newTextStyle() { return { setStrikethrough(value) { this.strikethrough=value;return this; }, build() {return {strikethrough:this.strikethrough};} }; },
+    newRichTextValue() { return {text:'',spans:[],setText(text){this.text=text;return this;},setTextStyle(...args){if(args.length===1)this.style=args[0];else this.spans.push({start:args[0],end:args[1],style:args[2]});return this;},build(){return {text:this.text,style:this.style,spans:this.spans};}}; },
     flush() {},
     newDataValidation() {
       return {

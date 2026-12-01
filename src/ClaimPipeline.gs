@@ -20,7 +20,11 @@ function claimConfig_(required) {
   }
   return config;
 }
+function claimConfigSize_(config) {
+  return encodeURIComponent(JSON.stringify(config)).replace(/%[A-F0-9]{2}/g, 'x').length;
+}
 function saveClaimConfig_(config) {
+  if (claimConfigSize_(config) > 8500) throw new Error('Event configuration and exchange-rate history are full. Ask the maintainer to review this event; no saved rate history was removed.');
   PropertiesService.getScriptProperties().setProperty('KY_CLAIM_PIPELINE', JSON.stringify(config));
 }
 function claimParentFolderId_(value) {
@@ -151,6 +155,57 @@ function claimConfigureCategories_(form, config, categories) {
   config.categories = categories;
   saveClaimConfig_(config);
 }
+function claimCurrencySettings_() {
+  var properties = PropertiesService.getScriptProperties();
+  return ClaimCore.currencySettings(properties.getProperty('PIPELINE_ALTERNATE_CURRENCY'), properties.getProperty('PIPELINE_EXCHANGE_RATE'));
+}
+function claimConfigureClaimDetails_(form, config, settings) {
+  settings = settings || claimCurrencySettings_();
+  var fields = [
+    ['paymentType', 'Payment method', ['PayNow', 'Bank account'], 'Choose which payment details you entered: PayNow or a bank account.'],
+    ['currency', 'Currency of amount entered', settings.alternateCurrency ? ['SGD', settings.alternateCurrency] : ['SGD'], 'Enter the original receipt amount in the amount question, then choose its currency here. Vouchers and reimbursement totals use SGD.']
+  ];
+  // Validate both existing questions before changing either list.
+  var items = fields.map(function (field) {
+    var saved = config.questions[field[0]] && form.getItemById(config.questions[field[0]]);
+    var matching = form.getItems().filter(function (candidate) { return candidate.getTitle() === field[1]; });
+    if (matching.length > 1 || (saved && matching.length && matching[0].getId() !== saved.getId())) throw new Error('Duplicate form questions need review: ' + field[1]);
+    if (config.questions[field[0]] && !saved) throw new Error('A required form question was deleted; restore it before preparing: ' + field[1]);
+    var item = saved || matching[0];
+    if (item && item.getType().toString() !== 'LIST') throw new Error('Unexpected question type: ' + field[1]);
+    return item;
+  });
+  // Persist the effective finance rate before exposing a changed currency choice.
+  // Delayed/raw responses are valued using their original submission timestamp.
+  var history = config.currencyHistory || [];
+  if (!Array.isArray(history)) throw new Error('Exchange-rate history needs finance review.');
+  var latest = history.length ? history[history.length - 1] : null;
+  if (!latest || latest.alternateCurrency !== settings.alternateCurrency || latest.exchangeRate !== settings.exchangeRate) {
+    var transition = { effectiveAt: new Date().toISOString(), alternateCurrency: settings.alternateCurrency, exchangeRate: settings.exchangeRate };
+    if (latest && Date.parse(transition.effectiveAt) < Date.parse(latest.effectiveAt)) throw new Error('The clock is earlier than the saved exchange-rate history. Ask finance to review this event.');
+    var candidate = Object.assign({}, config, { currencyHistory: history.concat([transition]),
+      alternateCurrency: settings.alternateCurrency, exchangeRate: settings.exchangeRate });
+    // Reserve room for question IDs and the successful-upgrade cutoff.
+    if (claimConfigSize_(candidate) > 8000) throw new Error('Exchange-rate history is full. Ask the maintainer to review this event; existing rates were retained.');
+    config.currencyHistory = candidate.currencyHistory;
+    config.alternateCurrency = settings.alternateCurrency;
+    config.exchangeRate = settings.exchangeRate;
+    saveClaimConfig_(config);
+  }
+  fields.forEach(function (field, index) {
+    var item = items[index] || form.addListItem().setTitle(field[1]);
+    var list = form.getItemById(item.getId()).asListItem();
+    list.setChoiceValues(field[2]).setRequired(true);
+    if (!form.getItemById(item.getId()).getHelpText()) list.setHelpText(field[3]);
+    config.questions[field[0]] = item.getId(); saveClaimConfig_(config);
+  });
+  config.alternateCurrency = settings.alternateCurrency;
+  config.exchangeRate = settings.exchangeRate;
+  // Only completed upgrades require the new answers. Interrupted active upgrades
+  // must not reject responses submitted while either question was still absent.
+  if (!config.detailsRequiredAfter) config.detailsRequiredAfter = new Date().toISOString();
+  saveClaimConfig_(config);
+}
 function claimStatus_(config) {
   var form = FormApp.openById(config.formId);
   var status = {
@@ -159,6 +214,8 @@ function claimStatus_(config) {
     askCongregation: Boolean(config.questions.congregation),
     defaultCongregation: config.questions.congregation ? null : 'Youth',
     categories: config.categories || [],
+    alternateCurrency: config.alternateCurrency || null,
+    exchangeRate: config.alternateCurrency ? config.exchangeRate : null,
     formEditUrl: form.getEditUrl(), formSubmitUrl: form.getPublishedUrl(),
     registerUrl: 'https://docs.google.com/spreadsheets/d/' + config.registerId + '/edit',
     folderUrl: 'https://drive.google.com/drive/folders/' + config.rootFolderId,
@@ -167,6 +224,43 @@ function claimStatus_(config) {
   };
   console.log(JSON.stringify(status));
   return status;
+}
+function claimFormFields_() {
+  return [
+    ['fullName', 'Full name as per NRIC', 'For ensuring we are transferring the money to the right person.', 'Full name (as per NRIC)'],
+    ['paymentDetails', 'PayNow Number or Bank A/c number', '', 'Bank A/c/PayNow'],
+    ['purchaseDate', 'Purchase date (YYYY-MM-DD)', 'Use YYYY-MM-DD, for example 2026-11-12. Check your receipt if you do not know the purchase date. KY finance needs this for accounting!'],
+    ['description', 'Item description', 'A short one please! The KY finance staff will see this.'],
+    ['amount', 'Amount (up to 2 decimal places)', 'A positive amount such as 12.50.']
+  ];
+}
+function claimConfigureFormWording_(form, config) {
+  // Upgrade only known defaults. Finance may customise wording without changing question IDs.
+  var title = config.eventTitle + ' Claims Submission Form';
+  if (form.getTitle() === 'TEST Claims - ' + config.eventTitle) form.setTitle(title);
+  var description = form.getDescription();
+  if (!description || description === 'TEST PIPELINE: use fictional payment details and sample receipts. One submission per receipt. The collected email identifies the claimant.') {
+    form.setDescription('Thank you for helping buy things for ' + config.eventTitle + '! Please fill in this form carefully so that KY staff and the event team can reimburse you quickly. Please submit one receipt per response.');
+  }
+  if (!form.getConfirmationMessage() || form.getConfirmationMessage() === 'Submission received. Finance should check its processing status in the Claims register.') {
+    form.setConfirmationMessage('Thank you! Your claim has been received. Please contact the event finance IC if you need to correct anything. Submission does not mean the claim has been approved or paid.');
+  }
+  var legacyHelp = [
+    'Use YYYY-MM-DD, for example 2026-11-12. Purchase date is stored separately; grouping uses submission week.',
+    'A positive amount such as 12.50. Use one event currency; no currency conversion.'
+  ];
+  claimFormFields_().forEach(function (field) {
+    var item = form.getItemById(config.questions[field[0]]);
+    if (!item || item.getType().toString() !== 'TEXT') throw new Error('A required form question is missing or changed: ' + field[1]);
+    if (field[3] && item.getTitle() === field[3]) item.setTitle(field[1]);
+    if (!item.getHelpText() || legacyHelp.indexOf(item.getHelpText()) !== -1) item.setHelpText(field[2]);
+  });
+  var category = config.questions.category && form.getItemById(config.questions.category);
+  if (category && !category.getHelpText()) category.setHelpText('If you do not see a category matching your expense below, contact the event finance IC.');
+  var uploads = form.getItems().filter(function (item) { return item.getType().toString() === 'FILE_UPLOAD'; });
+  if (uploads.length === 1 && !uploads[0].getHelpText()) {
+    uploads[0].setHelpText('For a hardcopy receipt, take a photo and upload it here. We keep this in case the original receipt does not reach us. For an e-receipt, upload the receipt file.\n\nBefore uploading, ensure it is a receipt. A receipt has:\n1. Date of purchase\n2. Item / service details\n3. Merchant\n4. Total cost');
+  }
 }
 function setupClaimPipeline() {
   return claimLock_(setupClaimPipeline_);
@@ -179,6 +273,7 @@ function setupClaimPipeline_() {
     if (!/^[A-Z0-9][A-Z0-9_-]{0,39}$/.test(code) || !title || title.length > 150) throw new Error('Use an event code with letters/numbers/hyphens and a short event title.');
     var config = claimConfig_(false);
     var categories = claimCategoriesSetting_();
+    var currencySettings = claimCurrencySettings_();
     ClaimCore.categoryChanges(config && config.categories, categories, config && config.active);
     if (config && (config.eventCode !== code || config.eventTitle !== title)) throw new Error('This project already has another event configuration. Use a separate project for another event.');
     if (!config) {
@@ -187,8 +282,11 @@ function setupClaimPipeline_() {
     }
     var folder = claimRootFolder_(config);
     if (config.active) {
-      claimConfigureCategories_(FormApp.openById(config.formId), config, categories);
-      claimConfigureCongregation_(FormApp.openById(config.formId), config);
+      var activeForm = FormApp.openById(config.formId);
+      claimConfigureCategories_(activeForm, config, categories);
+      claimConfigureCongregation_(activeForm, config);
+      claimConfigureClaimDetails_(activeForm, config, currencySettings);
+      claimConfigureFormWording_(activeForm, config);
       return claimStatus_(config);
     }
     if (!config.nativeTemplateId) {
@@ -212,24 +310,18 @@ function setupClaimPipeline_() {
     DriveApp.getFileById(config.registerId).moveTo(folder);
     claimStore_(SpreadsheetApp.openById(config.registerId));
     if (!config.formId) {
-      config.formId = FormApp.create('TEST Claims - ' + title).getId(); saveClaimConfig_(config);
+      config.formId = FormApp.create(title + ' Claims Submission Form').getId(); saveClaimConfig_(config);
     }
     var form = FormApp.openById(config.formId);
     DriveApp.getFileById(config.formId).moveTo(folder);
-    form.setDescription('TEST PIPELINE: use fictional payment details and sample receipts. One submission per receipt. The collected email identifies the claimant.');
     form.setCollectEmail(true).setAllowResponseEdits(false).setLimitOneResponsePerUser(false).setPublishingSummary(false);
-    form.setConfirmationMessage('Submission received. Finance should check its processing status in the Claims register.');
     if (form.supportsAdvancedResponderPermissions()) form.setPublished(false);
     else form.setAcceptingResponses(false);
-    var fields = [
-      ['fullName', 'Full name (as per NRIC)'], ['paymentDetails', 'Bank A/c/PayNow'],
-      ['purchaseDate', 'Purchase date (YYYY-MM-DD)'], ['description', 'Item description'],
-      ['amount', 'Amount (up to 2 decimal places)']
-    ];
+    var fields = claimFormFields_();
     fields.forEach(function (field) {
       var item = config.questions[field[0]] ? form.getItemById(config.questions[field[0]]) : null;
       if (!item) {
-        var existing = form.getItems().filter(function (candidate) { return candidate.getTitle() === field[1]; });
+        var existing = form.getItems().filter(function (candidate) { return candidate.getTitle() === field[1] || (field[3] && candidate.getTitle() === field[3]); });
         if (existing.length > 1) throw new Error('Duplicate form questions need review: ' + field[1]);
         item = existing[0] || form.addTextItem().setTitle(field[1]);
       }
@@ -240,8 +332,8 @@ function setupClaimPipeline_() {
     });
     claimConfigureCongregation_(form, config);
     claimConfigureCategories_(form, config, categories);
-    form.getItemById(config.questions.purchaseDate).asTextItem().setHelpText('Use YYYY-MM-DD, for example 2026-11-12. Purchase date is stored separately; grouping uses submission week.');
-    form.getItemById(config.questions.amount).asTextItem().setHelpText('A positive amount such as 12.50. Use one event currency; no currency conversion.');
+    claimConfigureClaimDetails_(form, config, currencySettings);
+    claimConfigureFormWording_(form, config);
     var destinationId = null;
     try { destinationId = form.getDestinationId(); }
     catch (error) {
@@ -261,10 +353,12 @@ function activateClaimPipeline_() {
     var config = claimConfig_(true);
     var form = FormApp.openById(config.formId);
     claimConfigureCategories_(form, config, claimCategoriesSetting_());
+    claimConfigureClaimDetails_(form, config, claimCurrencySettings_());
     var uploads = form.getItems().filter(function (item) { return item.getType().toString() === 'FILE_UPLOAD'; });
     if (uploads.length !== 1) throw new Error('Add exactly one required File upload question in the form editor: Receipt; allow one image or PDF, then rerun activation.');
     config.uploadQuestionId = uploads[0].getId();
     claimConfigureCongregation_(form, config);
+    claimConfigureFormWording_(form, config);
     Object.keys(config.questions).forEach(function (key) {
       if (!form.getItemById(config.questions[key])) throw new Error('A required form question was deleted; restore it before activation.');
     });
@@ -285,7 +379,7 @@ function claimInput_(response, config) {
   return {
     id: response.getId(), email: response.getRespondentEmail(), submittedAt: timestamp.toISOString(),
     localSubmittedDate: Utilities.formatDate(timestamp, config.timezone, 'yyyy-MM-dd'),
-    fullName: answers[config.questions.fullName], paymentDetails: answers[config.questions.paymentDetails],
+    fullName: answers[config.questions.fullName], paymentDetails: answers[config.questions.paymentDetails], paymentType: answers[config.questions.paymentType], currency: answers[config.questions.currency],
     purchaseDate: answers[config.questions.purchaseDate], description: answers[config.questions.description],
     congregation: config.questions.congregation ? answers[config.questions.congregation] : 'Youth',
     category: answers[config.questions.category], receiptType: answers[config.questions.receiptType],
@@ -374,10 +468,26 @@ function cancelClaimSubmission(receipt, reason) {
     return ClaimProcessor.cancel(record.id, reason, '', config, store, claimFilePorts_(config, store));
   });
 }
-function exportWeeklyClaimVouchers() {
+function claimExportWeek_(value, config) {
+  if (value === undefined || value === null || value === '') {
+    return ClaimCore.monday(Utilities.formatDate(new Date(), config.timezone, 'yyyy-MM-dd'));
+  }
+  if (typeof value !== 'string' || ClaimCore.monday(value) !== value) {
+    throw new Error('Choose the Monday starting date in YYYY-MM-DD format.');
+  }
+  return value;
+}
+function getClaimExportWeeks() {
+  claimConfig_(true);
+  return claimLock_(function () {
+    var config = claimConfig_(true);
+    var records = claimStore_(SpreadsheetApp.openById(config.registerId)).records();
+    return Array.from(new Set(records.map(function (record) { return record.week; }))).sort().reverse();
+  });
+}
+function exportWeeklyClaimVouchers(selectedWeek) {
   var config = claimConfig_(true);
-  var today = Utilities.formatDate(new Date(), config.timezone, 'yyyy-MM-dd');
-  var weekStart = ClaimCore.monday(today);
+  var weekStart = claimExportWeek_(selectedWeek, config);
   var people = claimLock_(function () {
     var records = claimStore_(SpreadsheetApp.openById(config.registerId)).records();
     return Array.from(new Set(records.filter(function (record) {
@@ -409,7 +519,7 @@ function exportWeeklyClaimVouchers() {
   return summary;
 }
 
-function claimExportPersonWeek_(config, store, personKey, weekStart) {
+function claimExportPersonWeek_(config, store, personKey, weekStart, options) {
   var records = store.records().filter(function (record) {
     return record.personKey === personKey && record.week === weekStart;
   });
@@ -424,14 +534,27 @@ function claimExportPersonWeek_(config, store, personKey, weekStart) {
   var record = records[0];
   var week = store.getMeta('Weeks', ClaimCore.weekKey(record));
   var person = store.getMeta('People', personKey);
+  if (week && week.recoveryPending) throw new Error('This weekly voucher has a pending recovery update. Complete the rebuild before exporting.');
   if (!week || !week.rendered || !person) throw new Error('Weekly voucher metadata is incomplete.');
   var payload = ClaimCore.weeklyPayload(records, record, config);
   if (week.fingerprint !== JSON.stringify(payload)) {
     throw new Error('Weekly voucher does not match the saved claims; review before exporting.');
   }
+  var scheduledFingerprint;
+  if (options && options.scheduled) {
+    scheduledFingerprint = claimScheduledFingerprint_(week);
+    if (week.scheduledExport && week.scheduledExport.fingerprint === scheduledFingerprint) {
+      return { personKey: personKey, fullName: record.payload.fullName, week: weekStart,
+        status: 'SKIPPED', reason: 'UNCHANGED', pdfUrl: week.scheduledExport.pdfUrl };
+    }
+  }
   var book = SpreadsheetApp.openById(week.fileId);
   var filename = 'Voucher - ' + config.eventCode + ' - ' + weekStart + ' - r' + week.revision + ' - ' + Utilities.getUuid().slice(0, 8) + '.pdf';
   var pdf = VoucherRenderer.exportPdf(book, week.rendered, DriveApp.getFolderById(person.folderId), filename);
+  if (options && options.scheduled) {
+    week.scheduledExport = { fingerprint: scheduledFingerprint, pdfUrl: pdf.getUrl(), exportedAt: new Date().toISOString() };
+    store.saveMeta('Weeks', ClaimCore.weekKey(record), week);
+  }
   return {
     personKey: personKey, fullName: record.payload.fullName, week: weekStart, status: 'EXPORTED',
     pdfUrl: pdf.getUrl(), workbookUrl: book.getUrl(), revision: week.revision,

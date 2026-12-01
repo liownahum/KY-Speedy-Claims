@@ -76,6 +76,63 @@ test('money is parsed into exact integer cents and invalid money is rejected', (
   for (const invalid of ['0', '-1', '1,000', '1e2', '1.001', 'NaN', '', '100000000000.00']) assert.throws(() => core.money(invalid));
 });
 
+test('alternate currency uses a canonical finance rate and exact half-up SGD cents', () => {
+  assert.deepEqual(core.currencySettings(' myr ', '00.300000'), { alternateCurrency: 'MYR', exchangeRate: '0.3' });
+  assert.deepEqual(core.currencySettings('', ''), { alternateCurrency: '', exchangeRate: '1' });
+  const settings = { ...config, ...core.currencySettings('MYR', '0.3'), currencyHistory: [{ effectiveAt: '2026-11-01T00:00:00Z', alternateCurrency: 'MYR', exchangeRate: '0.3' }] };
+  const result = core.normalize({ ...input(), currency: 'MYR', amount: '50.00', paymentType: 'PayNow' }, settings);
+  assert.equal(result.payload.amountCents, 1500);
+  assert.equal(result.payload.originalAmountCents, 5000);
+  assert.equal(result.payload.currency, 'MYR');
+  assert.equal(result.payload.exchangeRate, '0.3');
+  assert.equal(result.payload.paymentType, 'PayNow');
+  assert.equal(core.amountSnapshot('0.01', 'MYR', { alternateCurrency: 'MYR', exchangeRate: '0.5' }).amountCents, 1);
+  assert.equal(core.amountSnapshot('0.05', 'MYR', { alternateCurrency: 'MYR', exchangeRate: '0.3' }).amountCents, 2);
+  assert.equal(core.amountSnapshot('9999999999.99', 'SGD', {}).amountCents, 999999999999);
+});
+
+test('invalid currency settings, unsupported currencies and unsafe conversions fail', () => {
+  for (const [code, rate] of [['SGD','1'], ['Malaysia','1'], ['MYR','0'], ['MYR','-1'], ['MYR','0.1234567'], ['MYR','1e2'], ['MYR','1000001'], ['MYR','']]) {
+    assert.throws(() => core.currencySettings(code, rate));
+  }
+  const settings = { alternateCurrency: 'MYR', exchangeRate: '0.3' };
+  assert.throws(() => core.amountSnapshot('10', 'USD', settings), /configured alternate currency/);
+  assert.throws(() => core.amountSnapshot('0.01', 'MYR', { ...settings, exchangeRate: '0.000001' }), /outside/);
+  assert.throws(() => core.amountSnapshot('10000000000', 'MYR', { ...settings, exchangeRate: '2' }), /outside/);
+});
+
+test('correction helper retains historical foreign rate unless current-rate conversion is explicit', () => {
+  const previous = core.amountSnapshot('50', 'MYR', { alternateCurrency: 'MYR', exchangeRate: '0.3' });
+  const changed = { alternateCurrency: 'MYR', exchangeRate: '0.4' };
+  assert.deepEqual(core.amountSnapshot('50', 'MYR', changed, previous), previous);
+  assert.equal(core.amountSnapshot('60', 'MYR', changed, previous).amountCents, 1800);
+  assert.equal(core.amountSnapshot('60', 'MYR', changed).amountCents, 2400);
+  assert.equal(core.amountSnapshot('60', 'SGD', changed, previous).amountCents, 6000);
+});
+
+test('only post-upgrade responses require new payment and currency answers', () => {
+  const settings = { ...config, questions: { paymentType: 1, currency: 2 }, detailsRequiredAfter: '2026-11-12T00:00:00Z' };
+  assert.throws(() => core.normalize(input(), settings), /payment method/);
+  assert.throws(() => core.normalize({ ...input(), paymentType: 'PayNow' }, settings), /currency/);
+  assert.throws(() => core.normalize({ ...input(), paymentType: 'Cash', currency: 'SGD' }, settings), /payment method/);
+  assert.equal(core.normalize({ ...input(), paymentType: 'Bank account', currency: 'SGD' }, settings).payload.paymentType, 'Bank account');
+  assert.equal(core.normalize(input('old', 'a@example.com', '2026-11-11'), settings).payload.paymentType, undefined);
+  assert.equal(core.normalize(input('old', 'a@example.com', '2026-11-11'), settings).payload.currency, 'SGD');
+});
+
+test('weekly payload retains payment choice and identifies original foreign amount and rate', () => {
+  const settings = { ...config, alternateCurrency: 'MYR', exchangeRate: '0.3', currencyHistory: [{ effectiveAt: '2026-11-01T00:00:00Z', alternateCurrency: 'MYR', exchangeRate: '0.3' }] };
+  const first = { ...core.normalize({ ...input(), paymentType: 'PayNow', currency: 'MYR', amount: '50' }, settings), receiptNumber: 1, receiptsReady: true, status: 'DONE' };
+  const payload = core.weeklyPayload([first], first, settings);
+  assert.equal(payload.paymentType, 'PayNow');
+  assert.equal(payload.claims[0].amountCents, 1500);
+  assert.match(payload.claims[0].description, /MYR 50\.00 x 0\.3 SGD/);
+  const conflicting = clone(first); conflicting.receiptNumber = 2; conflicting.payload.paymentType = 'Bank account';
+  assert.throws(() => core.weeklyPayload([first, conflicting], first, settings), /conflict/);
+  delete conflicting.payload.paymentType;
+  assert.throws(() => core.weeklyPayload([first, conflicting], first, settings), /conflict/);
+});
+
 test('normalizes claimant identity without dropping email aliases', () => {
   const data = input(); data.email = ' A+Test@Example.COM ';
   assert.equal(core.normalize(data, config).personKey, 'a+test@example.com');
@@ -357,4 +414,34 @@ test('a failed claim can be cancelled before any receipt or workbook exists', ()
   assert.equal(env.files.has('file-r2'), false);
   assert.deepEqual(env.rendered.get('week-0').claims.map(item => item.receiptNumber), [1]);
   assert.equal(env.records.get('r2').status, 'CANCELLED');
+});
+
+
+test('delayed foreign responses use the rate effective at original submission, not processing time', () => {
+  const settings = { ...config, alternateCurrency: 'MYR', exchangeRate: '0.4', currencyHistory: [
+    { effectiveAt: '2026-11-01T00:00:00Z', alternateCurrency: 'MYR', exchangeRate: '0.3' },
+    { effectiveAt: '2026-11-12T12:00:00Z', alternateCurrency: 'MYR', exchangeRate: '0.4' }
+  ] };
+  const delayed = core.normalize({ ...input(), amount: '50', currency: 'MYR' }, settings);
+  assert.equal(delayed.payload.amountCents, 1500); assert.equal(delayed.payload.exchangeRate, '0.3');
+  const after = core.normalize({ ...input(), amount: '50', currency: 'MYR', submittedAt: '2026-11-12T13:00:00Z' }, settings);
+  assert.equal(after.payload.amountCents, 2000);
+});
+
+test('unknown historical foreign rates require review instead of substituting the current rate', () => {
+  const settings = { ...config, alternateCurrency: 'MYR', exchangeRate: '0.4' };
+  const foreign = { ...input(), amount: '50', currency: 'MYR' };
+  assert.throws(() => core.normalize(foreign, settings), /original submission time is unknown/);
+  settings.currencyHistory = [{ effectiveAt: '2026-11-13T00:00:00Z', alternateCurrency: 'MYR', exchangeRate: '0.4' }];
+  assert.throws(() => core.normalize(foreign, settings), /original submission time/);
+  assert.equal(core.normalize(foreign, settings, { currency: 'MYR', exchangeRate: '0.3' }).payload.amountCents, 1500);
+});
+
+test('historical currency choices remain processable after the alternate currency changes', () => {
+  const settings = { ...config, alternateCurrency: 'USD', exchangeRate: '1.3', currencyHistory: [
+    { effectiveAt: '2026-11-01T00:00:00Z', alternateCurrency: 'MYR', exchangeRate: '0.3' },
+    { effectiveAt: '2026-11-13T00:00:00Z', alternateCurrency: 'USD', exchangeRate: '1.3' }
+  ] };
+  assert.equal(core.normalize({ ...input(), currency: 'MYR', amount: '50' }, settings).payload.amountCents, 1500);
+  assert.throws(() => core.normalize({ ...input('later', 'a@example.com', '2026-11-14'), currency: 'MYR' }, settings), /original submission time/);
 });

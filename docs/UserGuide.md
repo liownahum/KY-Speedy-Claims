@@ -4,18 +4,20 @@ KY Speedy Claims helps the person in charge of an event's finances collect expen
 
 **Finance ICs use a setup spreadsheet. Claimants only need the form link.** You do not need to write code to use a prepared setup spreadsheet.
 
+This is the main finance reference. Use the [Quick Start](QuickStart.md) for onboarding, share the [Claimant Guide](ClaimantGuide.md) with submitters, and use the [Recovery Guide](RecoveryGuide.md) or [Handover Guide](HandoverGuide.md) when needed. The [Developer Guide](DeveloperGuide.md) is for technical maintainers. Before rollout use the [manual test plan](RolloutTestPlan.md) and a private [results checklist](RolloutTestResults.md).
+
 **Where is KY Claims?** It is a menu at the **top of Google Sheets, beside Help**. Click it to see actions such as Start / open setup and Prepare event. There is no bottom sheet tab named KY Claims.
 
 | Name | Where to find it | What it is for |
 | --- | --- | --- |
-| **KY Claims** | Menu at the top, beside Help | Run setup, refresh, retry, cancellation and PDF actions. |
+| **KY Claims** | Menu at the top, beside Help | Run setup, correction, recovery, cancellation and PDF actions. |
 | **KY Setup** | Sheet tab at the bottom | Enter event settings and find the form/register links. |
 | **KY Categories** | Sheet tab at the bottom | Enter this event's category names and letters. |
-| **KY Results** | Sheet tab at the bottom | Read the latest retry, cancellation or PDF-export results. |
+| **KY Results** | Sheet tab at the bottom | Read the latest action results, including correction, recovery and PDF exports. |
 
 In this guide, **KY Claims → Prepare…** means open the top menu, then choose that action. If the menu is missing, see [troubleshooting](#troubleshooting). A spare blank Sheet1 tab is not used for setup.
 
-This version is a preview. Start with made-up details and sample receipts. A copied setup spreadsheet has been tested using one Google account; setup by a second finance IC using a different account still needs testing.
+**Version 0.3.0-preview.1 is a local implementation preview.** The new payment/currency, correction/recovery, selected-week export, Sunday schedule and layout changes need native Google acceptance. Historical copied-workbook tests used one Google account and earlier builds; they do not validate this release. Use a separate synthetic event before real collection and include an independent finance IC in acceptance.
 
 ## Find what you need
 
@@ -28,6 +30,9 @@ This version is a preview. Start with made-up details and sample receipts. A cop
 | Check whether a claim was processed | [Check claims and find receipts](#check-claims-and-find-receipts) |
 | Prepare vouchers for printing | [Create the weekly PDFs](#create-the-weekly-pdfs) |
 | Deal with an incomplete claim | [Retry incomplete submissions](#retry-incomplete-submissions) |
+| Correct information or rebuild a folder | [Recovery Guide](RecoveryGuide.md) |
+| Set up Sunday exports | [Schedule weekly exports](#schedule-weekly-exports) |
+| Update or hand over the workbook | [Handover Guide](HandoverGuide.md) |
 | Cancel an incorrect claim | [Cancel a claim and submit a replacement](#cancel-a-claim-and-submit-a-replacement) |
 | Fix a problem | [Troubleshooting](#troubleshooting) |
 
@@ -70,6 +75,8 @@ In **KY Setup**, enter:
 | Event title | Enter the event's name. This is added to descriptions on the voucher. | Youth Camp 2026 |
 | Event folder link (optional) | Open the event's folder in Drive, copy its address from your browser, and paste it here. Leave this blank to create the claims folder in My Drive. | Your event planning folder's link |
 | Ask for congregation? | Tick to let claimants choose their congregation. Leave unticked to use **Youth** for every claim. | Unticked for a Youth-only event |
+| Alternate currency (optional), B35 | Enter one three-letter code other than SGD, or leave blank for SGD only. | MYR |
+| SGD for 1 alternate unit, B36 | Enter the finance-set rate, with up to six decimal places. | 0.30 means 1 MYR = 0.30 SGD |
 
 Check the event code and title carefully. **They cannot be changed after you prepare the event.** For another event, make another copy of the blank template.
 
@@ -126,6 +133,8 @@ Next, open the form's **Settings → Responses**:
 
 If you entered categories, also check that **Expense category** shows your event's list and that **Receipt type** offers **Hardcopy** and **E-receipt**. Both should be required. If the list is wrong, edit KY Categories and run **1. Prepare event / apply settings** again before activating.
 
+Check the required **Payment method** choices are PayNow / Bank account, and **Currency of amount entered** shows SGD plus the configured alternate currency, if any. Do not add alternative choices only in the form editor.
+
 Return to KY Setup. Tick **I checked the receipt question** and **I checked responder settings** only after you have checked both. These boxes record your checks; the system cannot check every Google Forms setting for you.
 
 ### 5. Activate the form
@@ -134,9 +143,13 @@ Choose **KY Claims → 2. Activate form**.
 
 The Stage should change to **Accepting submissions**. If it does not, read **Next step / last error**.
 
-### 6. Try two sample receipts
+### 6. Check readiness before inviting claimants
 
-Before inviting claimants, test the **Claimant form** link under EVENT LINKS. Use made-up details and sample receipt files.
+Check the **Claimant form** link, wording, categories, required fields and responder access. New forms are titled **Your event title Claims Submission Form** and use claimant-facing instructions, without the old TEST PIPELINE message. Activation adds receipt guidance explaining hardcopy photos, e-receipts, and the purchase date/items/merchant/total a receipt should show.
+
+If a submission test is needed, do it in a **separate copy of the blank setup template**, with a distinct test event code and fictional details/sample receipt files. A submission in the real event reserves a real receipt number; cancelling retains that number and history. After testing, make another fresh copy of the blank template for the real event, not a copy of the configured test event. You only copy the setup spreadsheet; Prepare creates its event resources.
+
+In the separate test event:
 
 1. Submit a sample expense for **12.50**. If the category questions appear, choose one of your categories and **Hardcopy**.
 2. Submit another for **7.25**, using the same Google account and exactly the same name and payment details. If available, choose another category and **E-receipt**.
@@ -155,28 +168,9 @@ Share the claimant link only after activation and a successful sample submission
 
 ## Submit an expense
 
-This section is for anyone claiming an expense.
+Give claimants the event's respondent link and the short [Claimant Guide](ClaimantGuide.md). It explains the fields, payment method, original receipt amount/currency, one-file upload and how to report a mistake. They do not need this finance workbook.
 
-1. Open the event's claim form link from your finance IC.
-2. Sign in to the Google account you will use for this event's claims.
-3. Fill in the details below, attach one receipt, and submit.
-4. For another receipt, submit the form again.
-
-| Form field | What to enter |
-| --- | --- |
-| Full name (as per NRIC) | Your name as it should appear on the voucher. **Do not enter your NRIC number.** |
-| Bank A/c/PayNow | The payment details requested by your finance IC. |
-| Purchase date (YYYY-MM-DD) | The date on the receipt. For example, 4 October 2026 is **2026-10-04**. |
-| Item description | A short, clear description, such as **Stationery for camp games**. The event name is added automatically. |
-| Expense category | Choose the category that best fits the purchase, if this event uses categories. Ask your finance IC if the right option is missing. |
-| Receipt type | Choose **Hardcopy** or **E-receipt** if this question appears. Follow your finance IC's instructions about these terms; either choice still requires uploading a receipt file. |
-| Amount (up to 2 decimal places) | A positive amount such as **12.50**. Do not add a currency symbol or commas. |
-| Congregation | Choose your congregation if the question appears. If it does not appear, **Youth** is used automatically. |
-| Receipt | One image or PDF within the size limit shown on the form. |
-
-The form also collects your signed-in email address. Use the **same Google account and exactly the same name and payment details** for claims in the same week. Different accounts are treated as different people, even if the names match. Check the event's currency with finance; the system does not convert currencies.
-
-The confirmation page means your response was received. It does **not** mean the claim has been checked, approved or paid. If you made a mistake or are unsure whether it was processed, contact your finance IC. **Do not submit the same expense again just because processing seems slow.**
+A confirmation means the form received the response; finance still needs to check processing. Claimants should keep the same signed-in account, full name, payment method and payment details across the week's submissions. A duplicate submission is not a repair for slow processing.
 
 ## Check claims and find receipts
 
@@ -213,7 +207,7 @@ The voucher's Date currently shows the Monday of that week. Finance still needs 
 
 ### Keep the records intact
 
-Use the generated vouchers for review. Edits you make directly to a voucher can be replaced when the next claim arrives. Do not delete or change claim records, numbered receipts, hidden information or system-created tabs to fix an error. Use **Cancel claim** for an incorrect reserved claim, then arrange a new submission if needed.
+Use the generated vouchers for review. Edits you make directly to a voucher can be replaced when the next claim arrives. Do not delete or change claim records, numbered receipts, hidden information or system-created tabs to fix an error. Use **Review / correct a claim** for an approved information correction, or **Cancel claim** when it should be excluded. See the [Recovery Guide](RecoveryGuide.md). Editing Form Responses cells does not update the processing source or its saved claim.
 
 ## Cancel a claim and submit a replacement
 
@@ -221,17 +215,17 @@ Use the generated vouchers for review. Edits you make directly to a voucher can 
 2. In the setup spreadsheet, choose **KY Claims → Cancel claim** and enter that number or reference.
 3. Enter a reason. Check the claimant, week, description, amount and reason in the confirmation, then confirm.
 4. Check **KY Results** and the register. The status is **CANCELLED**; cancellation columns show the reason, time and whether the voucher update finished. Cancelled by shows Not recorded; the program does not collect the operator's identity.
-5. If a correction is needed, ask the claimant to submit a corrected claim with a fresh receipt upload. It receives a **new number**, using the new submission's Singapore week. The old number is never reused.
+5. If a separate replacement is needed after cancellation, ask the claimant for a fresh submission/upload. It receives a **new number**, using the new submission's Singapore week. The old number is never reused. To amend an active claim while retaining its number, use **Review / correct a claim** instead.
 
 Cancellation removes the claim's row and amount from its active weekly voucher. If no receipt-ready active claims remain, the workbook shows **NO ACTIVE CLAIMS — DO NOT SUBMIT** with a zero active total. No PDF is created for a week with only cancelled claims. Original register amounts and receipts remain for history, so summing the register's Amount column without filtering out CANCELLED includes cancelled amounts.
 
 Cancellation is permanent; there is no undo. A replay or retry cannot restore the claim. If rebuilding fails, the claim stays CANCELLED, **Cancellation voucher update** shows PENDING, and PDF export is blocked for that person/week. Resolve **Last error** and use **Retry incomplete submissions** to finish the voucher update.
 
-Earlier PDFs and printed copies remain unchanged. Re-export the current week and replace any previously prepared or submitted voucher. For an earlier week's revised PDF, ask your technical helper; the menu exports only the current week. Cancelling does not reverse a payment or track whether it has been paid; arrange any payment adjustment separately.
+Earlier PDFs and printed copies remain unchanged. Re-export the current week and replace any previously prepared or submitted voucher. For an earlier week's revised PDF, choose **Export another week’s PDFs** and select its Monday starting date. Cancelling does not reverse a payment or track whether it has been paid; arrange any payment adjustment separately.
 
-Same-week name/payment details must match across active claims. To correct those details for the whole week's voucher, cancel every claim carrying the incorrect details and submit corrected replacements. Other active claims with different details still require review. Folder names may retain their earlier display name.
+Same-week name/payment details and payment method must match across active claims. **Review / correct a claim** previews a header correction across the person's active claims for that week. Review the affected records before confirming. Folder reconstruction is a separate action; a name correction alone does not promise every existing folder name changes.
 
-Access uses the existing restricted admin workbooks and folders; there is no separate finance-role check. A response rejected before receiving a register row/number has no claim to cancel: ask your technical helper to review it before submitting a correction.
+Access uses the existing restricted admin workbooks and folders; there is no separate finance-role check. A response rejected before receiving a register row/number has no claim to cancel: select the original rejected response for review/correction, or ask your technical helper to identify it. See the [Recovery Guide](RecoveryGuide.md).
 
 ## Create the weekly PDFs
 
@@ -243,13 +237,30 @@ A PDF is the printable copy of a voucher. Create PDFs when you are ready to prep
 4. Open each **PDF** link. Check the claimant and payment details, receipt numbers, descriptions, congregation, amounts and total. Check every page, including the signature areas.
 5. Print the checked PDFs for the finance submission.
 
-The action creates a PDF for **each person with claims in the current Singapore week**, and saves it in that person's folder. People with no claims that week receive no new PDF. You cannot choose an earlier week from this menu yet.
+The action creates a PDF for **each person with claims in the current Singapore week**, and saves it in that person's folder. People with no claims that week receive no new PDF. To export a previous week, choose **KY Claims → Export another week’s PDFs**, then enter a Monday date exactly as shown in its list. Check the week in KY Results before printing.
 
 If someone's claims are incomplete, their PDF is blocked so an expense is not left out. Other people's exports can still succeed. Read that person's error, resolve it and run the action again. If you are unsure how to fix it, ask your technical helper.
 
 Each export saves a **new PDF file**. Earlier PDFs remain in the folder. If more claims arrive after you export, export again and check that you are printing the updated file. KY Results shows only the most recent retry, cancellation or export action; the saved PDF files remain available in the claimant folders.
 
-Creating or printing a PDF does not approve the claim or make a payment. Exports happen only when you choose this menu action; there is no automatic weekly export.
+Creating or printing a PDF does not approve the claim or make a payment. Pending cancellation/correction/recovery updates block the affected voucher until repaired. Manual exports always create new snapshots; they do not replace previous files.
+
+### Schedule weekly exports
+
+1. In KY Setup, tick **Enable Sunday exports?** in B38 and enter a Singapore evening hour from 18 to 23 in B39.
+2. Choose **KY Claims → Apply weekly export schedule**. Check **Schedule status** in B40. Untick B38 and apply again to disable it.
+3. The default hour **20** means approximately **8–9 p.m. Sunday, Singapore time**. Google does not guarantee an exact minute. The operating account's scheduled trigger can run with the workbook closed.
+4. After the run, choose **Refresh status** and check **Last automatic export** in B41. Inspect the saved PDFs before printing. Ask your technical helper about any failure; manual export remains available.
+
+Sunday exports include claims processed by the time each person's PDF is created. Later Sunday submissions, corrections and cancellations need a later manual re-export; the schedule does not close the form or freeze the week. Scheduled retries skip unchanged successful vouchers and continue outstanding work. A manual re-export still creates a fresh PDF.
+
+### Payment method and foreign amounts
+
+The required **Payment method** choice records PayNow or Bank account. The unchosen part of the standard voucher label is struck through in the generated sheet and PDF. Old claims with no method remain unspecified until explicitly reviewed; do not infer a method from the payment-details text.
+
+Finance can configure **one alternate currency** in B35 and **SGD for 1 alternate unit** in B36, then run **Prepare event / apply settings**. Claimants enter the original amount and select its currency. Example: MYR 50.00 at 0.30 produces SGD 15.00. Vouchers total SGD and show the original foreign amount/rate in the description. Conversion rounds to the nearest SGD cent, with half a cent rounded up; a result below one cent is rejected.
+
+Each claim retains its original currency, amount and rate. A later setup-rate change affects future claims only. Review outstanding raw responses before changing the allowed alternate currency. Use the correction flow for an existing claim; a same-currency amount correction retains its historical rate. Earlier SGD records stay SGD.
 
 ## Retry incomplete submissions
 
@@ -262,7 +273,7 @@ Use retry after the cause of a processing problem has been fixed. It asks the sy
 
 One run attempts up to ten incomplete responses or pending cancellation updates. If more remain, run it again. Completed and fully cancelled responses are skipped. A pending cancellation is repaired from its saved record and stays CANCELLED; an existing claim keeps its assigned receipt number.
 
-Retrying will not correct a wrong amount or settle conflicting name/payment details. Review the entries with the claimant, [cancel incorrect claims](#cancel-a-claim-and-submit-a-replacement), and arrange corrected submissions as needed.
+Retrying will not correct a wrong amount or settle conflicting name/payment details. Review the entries with the claimant and use **Review / correct a claim**. Use cancellation when the claim should be excluded. For interrupted corrections/folder reconstruction, choose **Retry interrupted recovery**, rather than repeatedly starting a new operation. See the [Recovery Guide](RecoveryGuide.md).
 
 ## Change event settings
 
@@ -303,7 +314,7 @@ Ticked means claimants must choose their congregation. Unticked means new claims
 
 For another event, copy the **blank template**. Do not copy a spreadsheet containing another event's claims to give to the next finance IC.
 
-If someone else will take over an existing event, arrange the handover with your technical helper. Sharing the spreadsheet or folder alone does not transfer the automatic claim processing to their account.
+If someone else will take over an existing event, follow the [Handover Guide](HandoverGuide.md) with your technical helper. Sharing the spreadsheet or folder alone does not transfer automatic processing or scheduled-trigger ownership.
 
 ## Troubleshooting
 
@@ -321,25 +332,27 @@ If someone else will take over an existing event, arrange the handover with your
 | A category is missing from the form | Add it in KY Categories, then choose **1. Prepare event / apply settings**. Editing the sheet alone does not change the form. |
 | An active form refuses a category change | Keep existing names and letters. You can add a new category using an unused letter; ask your technical helper about corrections. |
 | Someone cannot open the claim form | Check that they are using the right link and account. Review responder access in the form editor; ask your technical helper if organisation restrictions apply. |
-| A claimant has a confirmation but no Claims entry | Check the form's Responses tab. Ask your technical helper to investigate; do not ask the claimant to submit the same expense again yet. |
-| A claim says name or payment details conflict | Compare this week's entries with the claimant. Cancel incorrect claims and arrange replacements with matching details; retry alone will not change saved answers. |
+| A claimant has a confirmation but no Claims entry | Check the form's Responses tab. Use Review / correct a claim for the rejected response, or ask your technical helper to identify it. Do not request a duplicate submission yet. |
+| A claim says name or payment details conflict | Compare this week's entries with the claimant. Use Review / correct a claim for agreed changes; retry alone does not change saved answers. |
 | The event folder cannot be opened or used | Check the folder link and whether the operating Google account can add files there. Keep using the same setup spreadsheet. |
 | A PDF export failed or stopped partway | Check KY Results and the claimant folders for PDFs already created. Ask your technical helper if the cause is unclear. Another run creates new files. |
 | A PDF has missing or cut-off text, a wrong total or a damaged layout | Do not print it for submission. Keep the PDF and ask your technical helper to investigate. |
 | An error keeps coming back | Give your technical helper the action you chose, the error text and the approximate time. Avoid sharing real payment details or receipts in public messages. |
 
+For correction, cancellation, folder reconstruction and scheduled-export problems, use the [Recovery Guide](RecoveryGuide.md).
+
 ## Updates and older installations
 
-Your technical helper should install software updates. Existing event copies do not update themselves when the blank template or repository changes. Keep using the same event files and records during an update.
+Your technical helper should install software updates using the [Handover Guide](HandoverGuide.md). Existing event copies do not update themselves when the blank template or repository changes. Keep using the same event files and records during an update.
 
 If your existing event is operated from a code editor and has no KY Claims spreadsheet menu, ask your technical helper to use the [standalone setup and test guide](form-pipeline-test.md). Moving that event into the new setup spreadsheet needs a separate review; copying its settings into a new spreadsheet is not an upgrade.
 
 ## Current limits
 
-This preview supports one event per setup spreadsheet and one receipt file per form response. It prepares vouchers but does not approve claims, track payments, make payments or convert currencies. Corrections use cancellation and a new submission; saved answers cannot be edited through a correction screen. The PDF menu covers the current week only.
+This preview supports one event per setup spreadsheet, one receipt file per response, PayNow/bank-account selection and one optional alternate currency with a finance-set rate. It prepares vouchers but does not approve claims, track payments, execute/reverse payments or enforce a closed-week state. Category letters do not yet generate tracker serials or sync an external finance tracker.
 
-Very long item descriptions can stop voucher processing and affect later claims for that person in the same week. Keep descriptions brief. If this occurs, finance can cancel the affected claim, ask for a replacement with a shorter description, and retry remaining incomplete claims; repeated retries alone do not fix saved text.
+Corrections retain original information and receipt numbers; cancellation remains permanent. Regeneration reconstructs available records and files while retaining original resources. It cannot recreate permanently deleted receipt bytes or guess invalid answers. Service failures can interrupt work; inspect results and use the appropriate retry action.
 
-The copied-workbook workflow has passed testing with one operating Google account. Independent setup by another finance IC, multi-person PDF batches, access across accounts and simultaneous submissions still need further checks. See the [validation record](live-validation.md) for the exact evidence. Agree the remaining date, correction and printing requirements with finance before official use.
+Layout safeguards and local regression tests do not establish that the reported second-last-line clipping is resolved in Google. Very long descriptions still need review, and every generated PDF needs visual checking. The matching native test must inspect the affected line, totals, signatures and page breaks.
 
-The new event-specific category and receipt-type fields have local automated test coverage; their full Google submission path still needs a separate live check. Connecting to your existing finance tracker, generating its G1/H1-style serials and preserving its Reimbursed by entries are the next integration work, after the tracker layout has been reviewed.
+Historical single-account tests apply only to their recorded builds. The new 0.3.0-preview.1 fields, corrections, regeneration, past-week selection, clock-trigger delivery and PDF appearance require the [new native acceptance run](form-pipeline-test.md#new-feature-native-acceptance), including another finance IC's installation. See [live validation](live-validation.md) for actual evidence. Finance's final Voucher Date policy remains to be settled; the current value is the submission week's Monday.

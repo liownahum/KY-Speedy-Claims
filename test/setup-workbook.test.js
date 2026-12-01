@@ -97,7 +97,7 @@ function environment() {
 
 test('opening adds menu actions without creating resources or configuration',()=>{
   const env=environment();env.context.onOpen();
-  assert.deepEqual(env.menus.map(item=>item[1]),['initializeClaimSetupWorkbook','prepareClaimEvent','activateClaimEvent','refreshClaimSetup','retryClaimEvent','cancelClaimEvent','exportClaimEvent']);
+  assert.deepEqual(env.menus.map(item=>item[1]),['initializeClaimSetupWorkbook','prepareClaimEvent','activateClaimEvent','refreshClaimSetup','retryClaimEvent','cancelClaimEvent','correctClaimEvent','regenerateClaimEvent','retryClaimRecoveryEvent','exportClaimEvent','exportPreviousClaimEvent','scheduleClaimEvent']);
   assert.equal(env.properties.size,0);assert.equal(env.book.sheets.size,0);assert.equal(env.effects.length,0);
 });
 test('initialisation is repeatable and retains edited settings and unrelated tabs',()=>{
@@ -149,7 +149,7 @@ test('an interrupted preparation cannot be activated until preparation finishes'
 test('copied workbooks cannot prepare, retry, export or use inherited core configuration before initialisation',()=>{
   const env=environment();env.init();env.settings();env.context.prepareClaimEvent();
   env.book.id='book-B';env.scriptId='script-B';
-  for(const action of ['prepareClaimEvent','retryClaimEvent','cancelClaimEvent','exportClaimEvent']) assert.equal(env.context[action]().status,'ERROR');
+  for(const action of ['prepareClaimEvent','retryClaimEvent','cancelClaimEvent','correctClaimEvent','regenerateClaimEvent','retryClaimRecoveryEvent','exportClaimEvent','exportPreviousClaimEvent','scheduleClaimEvent']) assert.equal(env.context[action]().status,'ERROR');
   assert.throws(()=>env.context.claimConfig_(false),/copied setup workbook/);
   assert.equal(env.effects.filter(call=>['prepare','retry','export'].includes(call[0])).length,1);
 });
@@ -318,4 +318,79 @@ test('cancel menu refuses blank reasons and already-cancelled claims', () => {
   env.records[0].status='CANCELLED'; env.replies=[{button:'OK',text:'1'}];
   assert.match(env.context.cancelClaimEvent().error,/already cancelled/);
   assert.equal(env.alerts.length,0);
+});
+
+
+test('new setup options preserve edited inputs and reject occupied extension rows',()=>{
+  const env=environment(); env.init();
+  assert.equal(env.sheet().getRange('B38').getValue(),false);
+  assert.equal(env.sheet().getRange('B39').getValue(),20);
+  env.sheet().getRange('B35:B36').setValues([['MYR'],['0.3']]);
+  env.sheet().getRange('B38').setValue(true); env.init();
+  assert.equal(env.sheet().getRange('B35').getValue(),'MYR');
+  assert.equal(env.sheet().getRange('B38').getValue(),true);
+  env.sheet().getRange('E5').setValue(''); env.sheet().getRange('A35').setValue('Unrelated notes');
+  assert.equal(env.init().status,'ERROR');
+  assert.equal(env.sheet().getRange('A35').getValue(),'Unrelated notes');
+});
+test('alternate currency validation happens before preparation and rate is saved explicitly',()=>{
+  const env=environment();env.init();env.settings();
+  env.sheet().getRange('B35:B36').setValues([['MYR'],['']]);
+  assert.equal(env.context.prepareClaimEvent().status,'ERROR');
+  assert.equal(env.effects.some(effect=>effect[0]==='prepare'),false);
+  env.sheet().getRange('B36').setValue('0.3');
+  assert.notEqual(env.context.prepareClaimEvent().status,'ERROR');
+  assert.equal(env.properties.get('PIPELINE_ALTERNATE_CURRENCY'),'MYR');
+  assert.equal(env.properties.get('PIPELINE_EXCHANGE_RATE'),'0.3');
+});
+test('previous-week export rejects an unavailable date and cancellation causes no export',()=>{
+  const env=environment();env.init();env.settings();env.context.getClaimExportWeeks=()=>['2026-11-02'];
+  env.replies=[{button:'OK',text:'2026-10-26'}];
+  assert.equal(env.context.exportPreviousClaimEvent().status,'ERROR');
+  assert.equal(env.effects.some(effect=>effect[0]==='export'),false);
+  env.replies=[{button:'CANCEL',text:''}];
+  assert.equal(env.context.exportPreviousClaimEvent().status,'ABORTED');
+});
+test('schedule applies only explicit valid checkbox/hour settings without nested locks',()=>{
+  const env=environment();env.init();env.settings();let applied;
+  env.context.configureWeeklyClaimExport=(enabled,hour)=>{assert.equal(env.locked,false);applied={enabled,hour};return applied;};
+  env.sheet().getRange('B38').setValue(true);env.sheet().getRange('B39').setValue(20);
+  env.context.scheduleClaimEvent();assert.deepEqual(applied,{enabled:true,hour:20});
+  env.sheet().getRange('B39').setValue('');applied=null;
+  assert.equal(env.context.scheduleClaimEvent().status,'ERROR');assert.equal(applied,null);
+});
+
+test('interrupted extension layout resumes its owned rows without treating them as foreign',()=>{
+ const env=environment();env.init();env.sheet().getRange('E5').setValue('KY_OPTIONS_BUILDING');
+ env.sheet().getRange('A35').setValue('Partial own layout');
+ assert.notEqual(env.init().status,'ERROR');assert.equal(env.sheet().getRange('E5').getValue(),'KY_OPTIONS_V1');
+});
+
+test('correction accepts multiple invalid fields and previews original and SGD converted amounts before apply',()=>{
+ const env=environment();env.init();env.settings();env.confirm='YES';let applied=0;
+ env.context.listClaimCorrectionCandidates=()=>[{responseId:'raw1',email:'synthetic@example.com',status:'UNRECORDED',error:'Invalid amount'}];
+ env.replies=[{button:'OK',text:'R1'},{button:'OK',text:'Amount, Currency'},{button:'OK',text:'50.00'},{button:'OK',text:'MYR'},{button:'OK',text:'Correct original currency'}];
+ env.context.previewClaimCorrection=(selector,changes)=>{
+  assert.equal(selector,'raw1');assert.equal(changes.amount,'50.00');assert.equal(changes.currency,'MYR');
+  return {week:'2026-11-09',affected:[{id:'raw1',before:null,after:{currency:'MYR',originalAmountCents:5000,exchangeRate:'0.3',amountCents:1500}}]};
+ };
+ env.context.applyClaimCorrection=(plan,reason)=>{assert.equal(env.locked,false);assert.equal(reason,'Correct original currency');applied++;return {state:'DONE'};};
+ assert.equal(env.context.correctClaimEvent().state,'DONE');assert.equal(applied,1);
+ assert.match(env.alerts[0][1],/MYR 50.00 = SGD 15.00/);
+});
+test('incomplete response chooser pages beyond twenty and a declined preview never applies',()=>{
+ const env=environment();env.init();env.settings();let selected,applied=0;
+ env.context.listClaimCorrectionCandidates=()=>Array.from({length:25},(_,i)=>({responseId:'raw'+i,email:'synthetic@example.com',status:'UNRECORDED',error:'Invalid'}));
+ env.replies=[{button:'OK',text:'NEXT'},{button:'OK',text:'R21'},{button:'OK',text:'Description'},{button:'OK',text:'Corrected'},{button:'OK',text:'Typo'}];
+ env.context.previewClaimCorrection=selector=>{selected=selector;return {affected:[]};};
+ env.context.applyClaimCorrection=()=>{applied++;};
+ assert.equal(env.context.correctClaimEvent().status,'ABORTED');assert.equal(selected,'raw20');assert.equal(applied,0);
+ assert.match(env.prompts[1][1],/Page 2 of 2/);
+});
+test('recovery results summarize large journals and explicitly retain skipped raw errors',()=>{
+ const env=environment();env.init();
+ const job={id:'job',personKey:'synthetic@example.com',state:'DONE',weeks:['2026-11-09'],records:Array.from({length:80},(_,i)=>({week:'2026-11-09',status:'DONE',weeklyFileId:'week',payload:{amountCents:100,description:'x'.repeat(1000)}})),unrecordedResponses:[{id:'raw-invalid',processable:false,error:'Invalid amount'}]};
+ const rows=env.context.claimSetupRecoveryRows_(job);
+ assert.equal(rows.length,2);assert.equal(rows[0][5],80);assert.equal(rows[0][6],80);
+ assert.ok(JSON.stringify(rows).length<2000);assert.equal(rows[1][2],'NEEDS CORRECTION');
 });

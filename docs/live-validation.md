@@ -105,6 +105,16 @@ The private blank Google setup template's bound Code.gs was updated through its 
 
 This establishes native installation, layout refresh and prompt/abort behaviour only. Reduced/empty voucher rebuilding, register cancellation persistence, canonical recovery and revised PDF snapshots still need the [cancellation acceptance run](form-pipeline-test.md#cancellation-acceptance-checklist) with synthetic claims. Earlier native submission results do not validate these cancellation effects.
 
+## Claimant-facing form wording — 15 November 2026
+
+The user supplied a completed event form as the wording reference and requested removal of the generated form's test-phase presentation. Version `0.2.0-preview.4` uses the configured event title in the claimant form title/greeting, Full name as per NRIC and PayNow Number or Bank A/c number labels, clearer purchase-date/short-description/amount guidance, a generic finance-IC category contact, receipt-photo/content guidance and a receipt-only confirmation. Event-specific categories remain configured through KY Categories. Existing custom wording and saved question IDs are preserved; recognised legacy defaults can be upgraded on Prepare. The upload question/settings remain manual; only missing generic help is added. No new permission or claimant-data field was introduced.
+
+All **197 individual tests across ten files** pass locally. Added coverage checks legacy active-form upgrades with unchanged IDs/claims/open state, custom wording preservation, interrupted question-ID recovery with old/new labels, and receipt guidance. Source/manifest/docs checks and all three bundle modes pass. Bundle fingerprint: `a3c987d07b5a6eaada31c717aaea7096de09854159a2eb2f653c7211d9dd80e0`.
+
+The blank Google setup template's bound Code.gs was replaced and copied back, matching all **95,603 characters** after newline normalisation. Its installed manifest was read back and matched unchanged source JSON. Start / open setup completed successfully; copied ranges confirmed version 0.2.0-preview.4 with unchanged blank event inputs and links. Setup guidance now directs sample submissions to a separate copy rather than the real event's receipt sequence. Screenshots and verification text remain privately outside the repository under `/tmp/ky-form-wording-20261115/`.
+
+A private synthetic preview workbook was copied from the template. Its first setup action required the new copy's own Google authorisation; that prompt was cancelled without granting access. The preview remains unconfigured: no event resources or claims were created through it. Consequently, freshly generated form rendering and native upload-help application were not verified in this run. The supplied reference form was inspected only, with no edits or submission. No existing event form, responses, receipt numbers or voucher was changed.
+
 ## Remaining work
 
 These confirmations do not validate the complete claims workflow. Still outstanding:
@@ -120,3 +130,8 @@ These confirmations do not validate the complete claims workflow. Still outstand
 - Any specific production continuation-heading requirements, long-name/description cases, and a fully documented native run matrix.
 
 Each future PDF still requires its own print review; `needsPrintReview: true` remains intentional. The larger setup/account milestone remains open until the second-account and form-upload checks are completed.
+
+
+## 1 December 2026 — new local preview, native acceptance pending
+
+`0.3.0-preview.1` is a local implementation; the Google blank template and earlier native results still refer to the earlier recorded builds. Local regression tests cover currency/payment, selected-week exports, schedule checkpoints, correction/regeneration interruptions and padded signature rows. The user clarified that the bottoms of **Prepared by** and **Payment approved by** were clipped. The renderer now gives that shared row sufficient font-based vertical padding in local fixtures, without altering the official source template, labels or row positions. This does **not** constitute visual confirmation of the exported Google PDF. Run the [new-feature native acceptance](form-pipeline-test.md#new-feature-native-acceptance) before relying on the new features in an operating event. No new Google permissions were added and no Google resources were modified this turn.

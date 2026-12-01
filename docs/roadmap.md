@@ -1,5 +1,13 @@
 # Build roadmap
 
+## Current local extension — 0.3.0-preview.1
+
+The authorised implementation covers payment-method selection/strikethrough, one finance-rate alternate currency, recorded past-week PDFs, optional Sunday-evening scheduling, reviewed corrections, complete claimant-resource reconstruction and the linked six-guide handbook. Existing cancellation and PDF-retention behaviour remain. The local PDF padding changes require native visual acceptance of the reported second-last-line clipping; do not call it closed from substitute tests.
+
+Before release acceptance, run [new-feature native acceptance](form-pipeline-test.md#new-feature-native-acceptance): verify both payment labels, mixed SGD/alternate amounts and rounding, rate snapshots after changes, previous-week selection, old PDF retention, real Sunday timer delivery/continuation, corrections including rejected raw responses, regeneration preserving cancellations/originals and missing-byte reporting. Include an independent finance IC installing from the [Quick Start](QuickStart.md), plus concurrent submissions and realistic multi-person batches.
+
+This is implementation/documentation progress, not a claim of Google deployment, public distribution or a published website. Historical milestones/evidence below retain their build/date scope.
+
 ## Milestone 0: Document the scope
 
 **Current work:** capture the agreed workflow, separate confirmed decisions from proposals, and identify the evidence needed for a build.
@@ -84,7 +92,7 @@ Implementation on 13 November 2026: a bound-workbook preview now provides event 
 
 ## Milestone 4: Publish the handbook and pilot
 
-Write claimant instructions, the finance IC operating guide, troubleshooting, and release notes. Publish the approved documentation to GitHub Pages. Keep live records and personal information out of the site and repository.
+The linked Quick Start, Finance User Guide, Claimant Guide, Recovery Guide, Handover Guide and Developer Guide now provide the local handbook. Walk through them with an unfamiliar finance IC and update release notes after actual acceptance. Publish the approved documentation to GitHub Pages. Keep live records and personal information out of the site and repository.
 
 Run one pilot event and resolve operational issues before wider rollout. Track upgrades explicitly so an existing event does not silently change its template or behaviour mid-process.
 

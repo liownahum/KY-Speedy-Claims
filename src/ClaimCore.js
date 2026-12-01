@@ -22,6 +22,66 @@ var ClaimCore = (function () {
     if (!Number.isSafeInteger(cents) || cents < 1 || cents > 1000000000000) throw new Error('Amount is outside the supported range.');
     return cents;
   }
+  function exchangeRate(value) {
+    value = String(value == null ? '' : value).trim();
+    if (!/^\d+(?:\.\d{1,6})?$/.test(value)) throw new Error('Enter an exchange rate with up to six decimal places: 1 alternate currency unit = this many SGD.');
+    var parts = value.split('.');
+    var whole = String(Number(parts[0]));
+    var fraction = (parts[1] || '').replace(/0+$/, '');
+    var canonical = whole + (fraction ? '.' + fraction : '');
+    if (!Number.isFinite(Number(canonical)) || Number(canonical) <= 0 || Number(canonical) > 1000000) throw new Error('Exchange rate must be greater than zero and at most 1000000.');
+    return canonical;
+  }
+  function currencySettings(code, rate) {
+    code = String(code || '').trim().toUpperCase();
+    if (!code) return { alternateCurrency: '', exchangeRate: '1' };
+    if (!/^[A-Z]{3}$/.test(code) || code === 'SGD') throw new Error('Use a three-letter alternate currency code other than SGD, for example MYR.');
+    return { alternateCurrency: code, exchangeRate: exchangeRate(rate) };
+  }
+  function convertCents(cents, rate) {
+    // Decimal rates and amounts remain exact, including half-cent rounding.
+    // BigInts are calculation-only; all persisted amounts remain JSON-safe integers.
+    var parts = exchangeRate(rate).split('.');
+    var denominator = BigInt('1' + '0'.repeat((parts[1] || '').length));
+    var numerator = BigInt(parts[0] + (parts[1] || ''));
+    var result = (BigInt(cents) * numerator * BigInt(2) + denominator) / (denominator * BigInt(2));
+    if (result < BigInt(1) || result > BigInt(1000000000000)) throw new Error('Converted SGD amount is outside the supported range.');
+    return Number(result);
+  }
+  function rateAtSubmission(currency, config, submittedAt) {
+    var history = config.currencyHistory;
+    var instant = new Date(submittedAt).getTime();
+    if (!Array.isArray(history) || !history.length || !Number.isFinite(instant)) {
+      throw new Error('The finance exchange rate for this original submission time is unknown. Ask finance to review this claim; the current rate will not be substituted.');
+    }
+    var selected = null;
+    var previousTime = -Infinity;
+    history.forEach(function (entry) {
+      var time = new Date(entry.effectiveAt).getTime();
+      if (!Number.isFinite(time) || time < previousTime) throw new Error('Exchange-rate history needs finance review.');
+      previousTime = time;
+      if (time <= instant) selected = entry;
+    });
+    if (!selected || selected.alternateCurrency !== currency) {
+      throw new Error('No configured finance exchange rate is known for this currency at the original submission time. Ask finance to review this claim.');
+    }
+    return exchangeRate(selected.exchangeRate);
+  }
+  function amountSnapshot(amount, currency, config, previous, submittedAt) {
+    currency = String(currency || 'SGD').trim().toUpperCase();
+    var original = money(amount);
+    var previousCurrency = previous && (previous.currency || 'SGD');
+    var rate;
+    if (currency === 'SGD') rate = '1';
+    // A correction to an existing foreign amount retains its original finance rate.
+    else if (previous && previousCurrency === currency && previous.exchangeRate) rate = exchangeRate(previous.exchangeRate);
+    else if (submittedAt) rate = rateAtSubmission(currency, config, submittedAt);
+    else {
+      if (!config.alternateCurrency || currency !== config.alternateCurrency) throw new Error('Choose SGD or this event\'s configured alternate currency.');
+      rate = exchangeRate(config.exchangeRate);
+    }
+    return { currency: currency, originalAmountCents: original, exchangeRate: rate, amountCents: convertCents(original, rate) };
+  }
   function monday(date) {
     var parsed = new Date(isoDate(date) + 'T00:00:00Z');
     parsed.setUTCDate(parsed.getUTCDate() - (parsed.getUTCDay() + 6) % 7);
@@ -55,12 +115,18 @@ var ClaimCore = (function () {
       }
     });
   }
-  function normalize(input, config) {
+  function normalize(input, config, previousPayload) {
     if (!input || !config) throw new Error('Submission and event configuration are required.');
     var email = text(input.email, 'Collected email', 254).toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('A valid collected email is required.');
     var submitted = new Date(input.submittedAt);
     if (!Number.isFinite(submitted.getTime())) throw new Error('Submission timestamp is invalid.');
+    var detailsRequired = config.detailsRequiredAfter && submitted.getTime() >= new Date(config.detailsRequiredAfter).getTime();
+    var paymentType = String(input.paymentType || '').trim();
+    if (paymentType && ['PayNow', 'Bank account'].indexOf(paymentType) === -1) throw new Error('Choose PayNow or Bank account as the payment method.');
+    if (detailsRequired && config.questions && config.questions.paymentType && !paymentType) throw new Error('Choose PayNow or Bank account as the payment method.');
+    if (detailsRequired && config.questions && config.questions.currency && !input.currency) throw new Error('Choose the currency of the amount entered.');
+    var amount = amountSnapshot(input.amount, input.currency, config, previousPayload, input.submittedAt);
     var congregation = text(input.congregation, 'Congregation', 100);
     if (config.congregations.indexOf(congregation) === -1) throw new Error('Unsupported congregation.');
     if (!Array.isArray(input.fileIds) || input.fileIds.length !== 1 || typeof input.fileIds[0] !== 'string' || !/^[\w-]+$/.test(input.fileIds[0])) {
@@ -79,9 +145,11 @@ var ClaimCore = (function () {
         email: email, fullName: text(input.fullName, 'Full name', 200),
         paymentDetails: text(input.paymentDetails, 'Payment details', 200),
         purchaseDate: isoDate(input.purchaseDate), description: text(input.description, 'Description', 1000),
-        congregation: congregation, amountCents: money(input.amount), receiptFileId: input.fileIds[0]
+        congregation: congregation, amountCents: amount.amountCents, receiptFileId: input.fileIds[0],
+        currency: amount.currency, originalAmountCents: amount.originalAmountCents, exchangeRate: amount.exchangeRate
       }
     };
+    if (paymentType) normalized.payload.paymentType = paymentType;
     if (category) {
       normalized.payload.category = category.name;
       normalized.payload.categoryPrefix = category.prefix;
@@ -111,18 +179,24 @@ var ClaimCore = (function () {
     // An empty payload replaces the old voucher with a non-payable notice.
     var first = matching.length ? matching[0].payload : current.payload;
     matching.forEach(function (record) {
-      if (record.payload.fullName !== first.fullName || record.payload.paymentDetails !== first.paymentDetails) {
+      if (record.payload.fullName !== first.fullName || record.payload.paymentDetails !== first.paymentDetails || (record.payload.paymentType || '') !== (first.paymentType || '')) {
         throw new Error('Name/payment details conflict within this week; finance review is required.');
       }
     });
-    return {
+    var result = {
       fullName: first.fullName, paymentDetails: first.paymentDetails,
       voucherDate: current.week, // Explicit test convention; production date policy remains open.
       eventTitle: config.eventTitle,
       claims: matching.map(function (record) {
-        return { receiptNumber: record.receiptNumber, description: record.payload.description, congregation: record.payload.congregation, amountCents: record.payload.amountCents };
+        var description = record.payload.description;
+        if (record.payload.currency && record.payload.currency !== 'SGD') {
+          description += ' [' + record.payload.currency + ' ' + (record.payload.originalAmountCents / 100).toFixed(2) + ' x ' + record.payload.exchangeRate + ' SGD]';
+        }
+        return { receiptNumber: record.receiptNumber, description: description, congregation: record.payload.congregation, amountCents: record.payload.amountCents };
       })
     };
+    if (first.paymentType) result.paymentType = first.paymentType;
+    return result;
   }
   function receiptFilename(number, originalName, mimeType) {
     if (!/^image\//.test(mimeType) && mimeType !== 'application/pdf') throw new Error('Receipt must be an image or PDF.');
@@ -130,6 +204,6 @@ var ClaimCore = (function () {
     var fallback = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/heic': 'heic', 'image/webp': 'webp' };
     return String(number) + '.' + (extension ? extension[1].toLowerCase() : fallback[mimeType] || 'img');
   }
-  return { normalize: normalize, categories: categories, categoryChanges: categoryChanges, money: money, monday: monday, nextReceipt: nextReceipt, weekKey: weekKey, weeklyPayload: weeklyPayload, receiptFilename: receiptFilename };
+  return { normalize: normalize, categories: categories, categoryChanges: categoryChanges, money: money, exchangeRate: exchangeRate, currencySettings: currencySettings, amountSnapshot: amountSnapshot, monday: monday, nextReceipt: nextReceipt, weekKey: weekKey, weeklyPayload: weeklyPayload, receiptFilename: receiptFilename };
 }());
 if (typeof module !== 'undefined') module.exports = ClaimCore;

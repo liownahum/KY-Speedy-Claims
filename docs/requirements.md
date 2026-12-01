@@ -19,7 +19,7 @@ Different events have different finance ICs. Each IC needs an independent claims
 ### Standard weekly claim document
 
 - One weekly claim spreadsheet per claimant, created when first needed.
-- Header contains the claimant's full name and payment details.
+- Header contains the claimant's full name, payment details and explicit PayNow/bank-account method. Strike through the unused method in the standard label without redesigning the template.
 - Claim columns are receipt number, description, group, and amount.
 - Description combines event title and item description.
 - Use the finance department's standardised template, preserving its labels, column layout, styling, totals, and signature sections.
@@ -30,7 +30,9 @@ Different events have different finance ICs. Each IC needs an independent claims
 - The official document labels the group column Congregation; the user confirmed these are the same field.
 - Export the payment voucher as a PDF when preparing physical submission. Preserve the template's signature/approval areas for the proper signatories.
 - Select the intended voucher sheet and print range explicitly, and validate A4 pagination. Do not export unrelated worksheets or dropdown helper cells.
-- Retain the editable weekly source and associate exported submission PDFs with their source revision.
+- Retain the editable weekly source and associate exported PDFs with their source revision. Allow recorded past-week selection; retain old PDFs on every manual re-export.
+- Offer optional Sunday-evening exports, off by default, default20–21Singapore time. Persist bounded batch progress, skip unchanged successful scheduled exports and expose failures. Late Sunday claims require a later manual export; the schedule does not close the week.
+- Investigate second-last-line clipping and verify the affected native PDF visually; local layout regressions alone do not close the issue.
 - Export a PDF for every person with claims in the current Monday–Sunday submission week, saving each PDF in that person's folder. Do nothing for people with no claims that week; do not fall back to their latest older claim (D14).
 
 ### Submission processing
@@ -62,12 +64,12 @@ These details are proposals until confirmed or validated by the feasibility prot
 | --- | --- |
 | Verified email or member ID | Stable claimant identity; names are display labels |
 | Full name | Folder label and Pay to field; use name as stated by the template, without collecting an NRIC number |
-| Payment details | Bank A/c/PayNow field; exact structured input and update policy still to be chosen |
+| Payment details/method | PayNow or Bank account selection, matching details and reviewed same-week header corrections |
 | Purchase date | Expense date retained separately from submission time |
 | Event title | Description component; may be preconfigured per event |
 | Item description | Description component |
 | Congregation | Official template's group field; use Youth by default. Only ask the claimant when `PIPELINE_ASK_CONGREGATION` is true, validating against the template's congregation list (D13). |
-| Amount claimed | Positive amount in the configured currency |
+| Amount claimed / currency | Original positive two-decimal amount in SGD or one alternate currency; finance-set rate retained per claim and SGD voucher totals |
 | Receipt upload | Required image; decide whether to accept PDF and multiple pages |
 
 One submission represents one receipt and one claim row. Multiple pages of the same receipt, if supported, share a receipt number with page suffixes on their filenames. Multiple independent receipts require separate submissions. Allocation of one receipt across multiple groups is outside the initial proposal and needs a separate design if required.
@@ -111,7 +113,10 @@ The IC authorises their installation under the account intended to operate the e
 
 - This workflow collects claims and supports expenditure reporting; income collection needs a separate design.
 - Approval, payment execution, receipt OCR, and cross-event accounting integration are not initial implementation commitments.
-- Corrections use permanent cancellation with a required reason, retained number/details/receipt, exclusion from active vouchers, and a new submission/number. Existing admin document access applies; no separate finance-role check. Approval/payment states, paid/closed-week rules and duplicate-expense detection still need explicit operational rules.
+- Reviewed corrections retain original/before/after values and a required reason, preserve existing numbers, and rebuild affected vouchers. Previously rejected raw responses can be validated/corrected without editing response-sheet cells. Name/payment header corrections cover the person's active week.
+- Complete claimant regeneration uses available raw/canonical/correction/cancellation records, preserves originals and PDFs, copies available receipts, reconstructs weekly vouchers and reports missing bytes or invalid raw responses. Pending recovery blocks affected exports and can be retried.
+- Permanent cancellation remains available with a required reason, retained number/details/receipt, exclusion from active vouchers, and a new number for a separate replacement submission. Existing admin document access applies; no separate finance-role check. Approval/payment states, paid/closed-week rules and duplicate-expense detection still need explicit operational rules.
+- Provide quick-start, finance, claimant, recovery, handover and maintainer guides; centralise navigation in the Finance User Guide and update instructions alongside features.
 - A documentation site does not execute the Google automation.
 - See [voucher template findings](voucher-template.md) and the [live validation record](live-validation.md) for original ranges, authorised row resizing, and successful short/long voucher export evidence. The [form pipeline](form-pipeline-test.md) is ready for manual native testing; local checks do not establish upload ownership or trigger delivery.
 
