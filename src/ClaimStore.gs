@@ -65,7 +65,7 @@ function claimStore_(spreadsheet) {
     var result = rows(claims, headers.length).map(function (row) {
       var record;
       try { record = JSON.parse(row[14]); } catch (_) { throw new Error('Unreadable claim state; do not delete or edit register rows.'); }
-      if (record.id !== row[0] || record.receiptNumber !== row[1]) throw new Error('Register identity columns do not match stored claim state.');
+      if (record.id !== row[0] || ClaimCore.receiptDisplay(record) !== row[1]) throw new Error('Register identity columns do not match stored claim state.');
       return record;
     });
     ClaimCore.nextReceipt(result); // Verify ledger identities even when replaying a completed claim.
@@ -82,7 +82,7 @@ function claimStore_(spreadsheet) {
     saveRecord: function (record) {
       var p = record.payload;
       var cancellation = record.cancellation;
-      var values = [record.id, record.receiptNumber, record.reference, new Date(record.submittedAt), record.week, p.email, p.fullName, p.description, p.congregation, p.amountCents / 100, record.status, record.receiptUrl || '', record.weeklyFileId ? 'https://docs.google.com/spreadsheets/d/' + record.weeklyFileId + '/edit' : '', record.error || '', JSON.stringify(record), p.category || '', p.categoryPrefix || '', p.receiptType || ''];
+      var values = [record.id, ClaimCore.receiptDisplay(record), record.reference, new Date(record.submittedAt), record.week, p.email, p.fullName, p.description, p.congregation, p.amountCents / 100, record.status, record.receiptUrl || '', record.weeklyFileId ? 'https://docs.google.com/spreadsheets/d/' + record.weeklyFileId + '/edit' : '', record.error || '', JSON.stringify(record), p.category || '', p.categoryPrefix || '', p.receiptType || ''];
       values = values.concat(cancellation ? [cancellation.reason, cancellation.at, cancellation.by || 'Not recorded', cancellation.pending ? 'PENDING' : 'UPDATED'] : ['', '', '', '']);
       values = values.concat([p.paymentType || '', p.currency || 'SGD', (p.originalAmountCents === undefined ? p.amountCents : p.originalAmountCents) / 100, p.exchangeRate || '1']);
       put(claims, record.id, values.map(function (value) { return typeof value === 'string' ? VoucherCore.literal(value) : value; }));

@@ -50,15 +50,14 @@ var ClaimRecovery = (function () {
   function preview(records, selector, changes, config, raw) {
     validateChanges(changes);
     var value = String(selector || '').trim();
-    var target = records.find(function (r) { return r.id === value || r.reference === value || String(r.receiptNumber) === value; });
+    var target = ClaimCore.findReceipt(records, value, true);
     if (target && target.status === 'CANCELLED') throw new Error('Cancelled claims cannot be corrected or restored. Submit a new claim.');
     if (!target && !raw) throw new Error('No matching receipt, reference or original response ID was found.');
     var isNew = !target;
     if (isNew) {
       var normalized = ClaimCore.normalize(Object.assign({}, raw, changes), config);
       if (records.some(function (r) { return r.payload.receiptFileId === normalized.payload.receiptFileId; })) throw new Error('This uploaded receipt is already linked to another claim.');
-      target = Object.assign(normalized, { receiptNumber: ClaimCore.nextReceipt(records), status: 'PENDING', receiptsReady: false, error: '' });
-      target.reference = config.eventCode + '-' + String(target.receiptNumber).padStart(6, '0');
+      target = Object.assign(normalized, { status: 'PENDING', receiptsReady: false, error: '' }, ClaimCore.allocateReceipt(records, normalized, config));
     }
     var matching = records.filter(function (r) { return r.personKey === target.personKey && r.week === target.week; });
     if (matching.some(function (r) { return r.correctionPending || r.regenerationPending; })) throw new Error('This week has pending recovery. Retry recovery first.');
@@ -93,8 +92,7 @@ var ClaimRecovery = (function () {
       try {
         var normalized = ClaimCore.normalize(input, config);
         if (ledger.some(function (r) { return r.payload.receiptFileId === normalized.payload.receiptFileId; })) throw new Error('Receipt upload is already linked to another claim.');
-        var candidate = Object.assign(normalized, { receiptNumber: ClaimCore.nextReceipt(ledger), status: 'PENDING', receiptsReady: false, error: '', originalResponse: clone(input) });
-        candidate.reference = config.eventCode + '-' + String(candidate.receiptNumber).padStart(6, '0');
+        var candidate = Object.assign(normalized, { status: 'PENDING', receiptsReady: false, error: '', originalResponse: clone(input) }, ClaimCore.allocateReceipt(ledger, normalized, config));
         ClaimCore.weeklyPayload(ledger.concat([candidate]).map(function (r) { return Object.assign({}, r, { receiptsReady: true }); }), candidate, config);
         imported.push(candidate); ledger.push(candidate);
         unrecorded.push({ id: input.id, submittedAt: input.submittedAt, processable: true, error: '' });
@@ -221,9 +219,11 @@ var ClaimRecovery = (function () {
       if (existing) {
         if (existing.status === 'CANCELLED') throw new Error('A recovery response was cancelled; it cannot be restored.');
         desired.receiptNumber = existing.receiptNumber; desired.reference = existing.reference;
+        if (Object.prototype.hasOwnProperty.call(existing, 'receiptLabel')) desired.receiptLabel = existing.receiptLabel;
+        else delete desired.receiptLabel;
       } else {
-        desired.receiptNumber = ClaimCore.nextReceipt(ledger);
-        desired.reference = config.eventCode + '-' + String(desired.receiptNumber).padStart(6, '0');
+        delete desired.receiptLabel; // A journal preview never reserves a category number.
+        Object.assign(desired, ClaimCore.allocateReceipt(ledger, desired, config));
         ledger.push(desired);
       }
     });

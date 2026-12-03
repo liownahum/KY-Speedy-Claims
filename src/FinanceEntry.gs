@@ -83,7 +83,7 @@ function financeEntryDisplay_(record, receipt) {
     receipt: receipt ? { id: receipt.id, name: receipt.name, mimeType: receipt.mimeType, size: receipt.size } : null };
 }
 function financeEntryResult_(record) {
-  return { id: record.id, reference: record.reference, receiptNumber: record.receiptNumber, status: record.status,
+  return { id: record.id, reference: record.reference, receiptNumber: ClaimCore.receiptDisplay(record), status: record.status,
     week: record.week, fullName: record.payload.fullName, amountCents: record.payload.amountCents,
     receiptUrl: record.receiptUrl || '', weeklyFileId: record.weeklyFileId || '', source: 'Finance entry' };
 }
@@ -161,7 +161,7 @@ function submitFinanceEntry(draftId) {
       draft.status = 'CONFIRMED';
       financeEntrySaveDraft_(store, draft);
     } else if (draft.status !== 'CONFIRMED') throw new Error('This finance entry draft needs review.');
-    // Shared processor reserves the event-wide number before any Drive effects.
+    // Shared processor reserves identity and category receipt number before any Drive effects.
     return financeEntryResult_(ClaimProcessor.process(draft.input, config, store, claimFilePorts_(config, store)));
   });
 }

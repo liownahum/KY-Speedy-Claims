@@ -464,7 +464,7 @@ test('interrupted extension layout resumes its owned rows without treating them 
 test('correction accepts multiple invalid fields and previews original and SGD converted amounts before apply',()=>{
  const env=environment();env.init();env.settings();env.confirm='YES';let applied=0;
  env.context.listClaimCorrectionCandidates=()=>[{responseId:'raw1',email:'synthetic@example.com',status:'UNRECORDED',error:'Invalid amount'}];
- env.replies=[{button:'OK',text:'R1'},{button:'OK',text:'Amount, Currency'},{button:'OK',text:'50.00'},{button:'OK',text:'MYR'},{button:'OK',text:'Correct original currency'}];
+ env.replies=[{button:'OK',text:'RAW1'},{button:'OK',text:'Amount, Currency'},{button:'OK',text:'50.00'},{button:'OK',text:'MYR'},{button:'OK',text:'Correct original currency'}];
  env.context.previewClaimCorrection=(selector,changes)=>{
   assert.equal(selector,'raw1');assert.equal(changes.amount,'50.00');assert.equal(changes.currency,'MYR');
   return {week:'2026-11-09',affected:[{id:'raw1',before:null,after:{currency:'MYR',originalAmountCents:5000,exchangeRate:'0.3',amountCents:1500}}]};
@@ -476,7 +476,7 @@ test('correction accepts multiple invalid fields and previews original and SGD c
 test('incomplete response chooser pages beyond twenty and a declined preview never applies',()=>{
  const env=environment();env.init();env.settings();let selected,applied=0;
  env.context.listClaimCorrectionCandidates=()=>Array.from({length:25},(_,i)=>({responseId:'raw'+i,email:'synthetic@example.com',status:'UNRECORDED',error:'Invalid'}));
- env.replies=[{button:'OK',text:'NEXT'},{button:'OK',text:'R21'},{button:'OK',text:'Description'},{button:'OK',text:'Corrected'},{button:'OK',text:'Typo'}];
+ env.replies=[{button:'OK',text:'NEXT'},{button:'OK',text:'RAW21'},{button:'OK',text:'Description'},{button:'OK',text:'Corrected'},{button:'OK',text:'Typo'}];
  env.context.previewClaimCorrection=selector=>{selected=selector;return {affected:[]};};
  env.context.applyClaimCorrection=()=>{applied++;};
  assert.equal(env.context.correctClaimEvent().status,'ABORTED');assert.equal(selected,'raw20');assert.equal(applied,0);
@@ -488,4 +488,14 @@ test('recovery results summarize large journals and explicitly retain skipped ra
  const rows=env.context.claimSetupRecoveryRows_(job);
  assert.equal(rows.length,2);assert.equal(rows[0][5],80);assert.equal(rows[0][6],80);
  assert.ok(JSON.stringify(rows).length<2000);assert.equal(rows[1][2],'NEEDS CORRECTION');
+});
+
+
+test('category receipt R1 is never mistaken for the incomplete-response chooser', () => {
+  const env=environment();env.init();env.settings();let selected;
+  env.context.listClaimCorrectionCandidates=()=>[{responseId:'raw-other',email:'synthetic@example.com',status:'UNRECORDED',error:'Invalid'}];
+  env.replies=[{button:'OK',text:'R1'},{button:'OK',text:'Description'},{button:'OK',text:'Corrected'},{button:'OK',text:'Typo'}];
+  env.context.previewClaimCorrection=selector=>{selected=selector;return {affected:[]};};
+  assert.equal(env.context.correctClaimEvent().status,'ABORTED');assert.equal(selected,'R1');
+  assert.match(env.prompts[0][1],/RAW1/);
 });

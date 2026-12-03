@@ -84,7 +84,7 @@ function listClaimCorrectionCandidates() {
     var config = claimConfig_(true), store = claimStore_(SpreadsheetApp.openById(config.registerId));
     var records = store.records();
     var candidates = records.filter(function (r) { return r.status !== 'CANCELLED'; }).map(function (r) {
-      return { responseId: r.id, reference: r.reference, email: r.personKey, week: r.week, status: r.status, error: r.error || '' };
+      return { responseId: r.id, reference: r.reference, receiptNumber: ClaimCore.receiptDisplay(r), email: r.personKey, week: r.week, status: r.status, error: r.error || '' };
     });
     claimRecoverySources_(config).filter(function (input) { return !records.some(function (r) { return r.id === input.id; }); }).forEach(function (input) {
       var error = '';

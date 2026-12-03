@@ -224,3 +224,10 @@ test('Prepared by and Payment approved by share a padded row that fits imported 
  assert.ok(sheet.getRowHeight(plan.signatureRow)>=12+Math.ceil(sheet.getRange(`B${plan.signatureRow}`).getFontSize()*4/3*1.4));
  assert.ok(sheet.getRowHeight(plan.signatureRow)>=12+Math.ceil(sheet.getRange(`F${plan.signatureRow}`).getFontSize()*4/3*1.4));
 });
+
+test('voucher cells show category receipt numbers without changing totals or private source identity', () => {
+  const {workbook,sheet}=fixture(),payload=core.sample(3);['G1','G2','H1'].forEach((label,i)=>payload.claims[i].receiptNumber=label);
+  const before=JSON.stringify(payload),output=runtime().renderer.render(workbook,payload,'original-master');
+  assert.deepEqual([11,12,13].map(row=>sheet.getRange('B'+row).getValue()),['G1','G2','H1']);
+  assert.equal(output.totalCents,3753);assert.equal(JSON.stringify(payload),before);
+});

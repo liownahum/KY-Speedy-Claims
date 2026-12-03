@@ -25,7 +25,9 @@ If Form response discovery fails, canonical finance retries can still proceed, b
 
 ## Correct information
 
-1. Agree the intended information with the claimant and find the receipt number or full event reference. For a response rejected before receiving a number, choose its listed **R1, R2…** entry in the correction action or ask the technical helper to identify its original Form response ID. The prompt lists twenty incomplete responses per page; enter NEXT or BACK to view more.
+Category receipt numbers such as **G1** are accepted for correction and cancellation. **RAW1** identifies a listed incomplete response; it is distinct from a category number such as **R1**. Category corrections retain the original assigned receipt number and audit the corrected category.
+
+1. Agree the intended information with the claimant and find the receipt number or full event reference. For a response rejected before receiving a number, choose its listed **RAW1, RAW2…** entry in the correction action or ask the technical helper to identify its original Form response ID. The prompt lists twenty incomplete responses per page; enter NEXT or BACK to view more.
 2. Choose **KY Claims → Review / correct a claim**, select the claim and enter one or more field labels separated by commas. Correct all invalid fields together.
 3. Enter the corrected value. Supported fields include name, payment details/method, purchase date, description, congregation, category, receipt type, amount and currency.
 4. Review the preview summary and affected-claim count, check the corresponding register entries, and enter a reason. Name/payment header changes apply to the person's active claims in the same week so their voucher has one consistent header. Check every affected claim before confirming.

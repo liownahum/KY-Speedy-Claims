@@ -471,8 +471,7 @@ function claimRetryResponse_(response) {
 function showClaimPipelineStatus() { return claimStatus_(claimConfig_(true)); }
 function claimFindCancellation_(records, receipt) {
   var value = String(receipt || '').trim();
-  var number = /^\d+$/.test(value) ? Number(value) : null;
-  var record = records.find(function (item) { return (number !== null && item.receiptNumber === number) || item.reference === value; });
+  var record = ClaimCore.findReceipt(records, value, false);
   if (!record) throw new Error('No claim with that receipt number or reference exists in this event.');
   return record;
 }

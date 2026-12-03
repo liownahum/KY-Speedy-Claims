@@ -177,3 +177,11 @@ test('payment and original-currency snapshots are visible while state remains in
  assert.equal(rows[1][9],15);
  rows[0][22]='Finance notes';assert.throws(()=>env.open(),/payment.currency columns are occupied/);
 });
+
+
+test('category receipt number is visible and round-trips with private numeric identity intact', () => {
+  const env=fixture(),store=env.open(),r=record();r.receiptLabel='G1';store.saveRecord(r);
+  assert.equal(env.tabs.get('Claims').data[1][1],'G1');
+  assert.equal(store.records()[0].receiptNumber,1);assert.equal(store.records()[0].receiptLabel,'G1');
+  env.tabs.get('Claims').data[1][1]='G2';assert.throws(()=>store.records(),/identity columns/);
+});

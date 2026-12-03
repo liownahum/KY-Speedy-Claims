@@ -1,6 +1,6 @@
 # Finance entry and numbered A4 receipt packs
 
-This guide describes **0.4.0-preview.1**. The main flow completed in an explicitly authorised private synthetic Google copy: finance entry, one Form submission, ordinary retry after a render fault, and a seven-page receipt pack reviewed by the user and saved with its digital index. Reopening the dialog after a reload near save completion recovered the same saved output. The distribution template and official voucher master are unchanged. The full native matrix, independent-account acceptance and physical printer output remain unfinished; see the [build-attributed observations](live-validation.md#private-finance-entry-and-receipt-pack-run--3-december-2026). Existing installations still need the complete rebuilt Code.gs and matching manifest.
+Current source **0.4.0-preview.2** adds category receipt numbers (Games G1, G2; Hospitality H1), with [local compatibility policy and native checks](CategoryReceiptNumberingPlan.md). The numbering change is not yet installed or tested in Google. The following native observations describe the preceding **0.4.0-preview.1**. The main flow completed in an explicitly authorised private synthetic Google copy: finance entry, one Form submission, ordinary retry after a render fault, and a seven-page receipt pack reviewed by the user and saved with its digital index. Reopening the dialog after a reload near save completion recovered the same saved output. The distribution template and official voucher master are unchanged. The full native matrix, independent-account acceptance and physical printer output remain unfinished; see the [build-attributed observations](live-validation.md#private-finance-entry-and-receipt-pack-run--3-december-2026). Existing installations still need the complete rebuilt Code.gs and matching manifest.
 
 ## Access and agreed policies
 
@@ -22,7 +22,7 @@ The same email routes consistently across Form and finance entries. Name/payment
 
 ## Review receipt handling
 
-Choose **KY Claims → Prepare receipt print pack** and one recorded week. Leave the claimant filter empty for all claimants, or select the people needed. References remain in event-wide numeric order, including gaps; the pack never renumbers from one.
+Choose **KY Claims → Prepare receipt print pack** and one recorded week. Leave the claimant filter empty for all claimants, or select the people needed. The pack keeps canonical event allocation order, including gaps, and prints each saved category number (or legacy numeric number) alongside its full event reference. Its digital index retains both. It never renumbers from one.
 
 Receipt origin describes how the receipt was issued. **Physical original received** separately records whether finance holds the paper. An uploaded photo does not prove possession. Use the supported controls, a reason, and **Save handling changes**; do not edit Claims State JSON or raw response cells. Reasons and UTC times are audited. Legacy records with unknown origin need classification; this does not alter their financial amounts.
 

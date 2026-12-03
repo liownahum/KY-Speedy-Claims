@@ -404,14 +404,14 @@ test('regeneration handles missing People/Weeks metadata and all-cancelled week 
 
 test('finance receipt filing copies into the owned folder and preserves unrelated original', () => {
   const env = environment(); const record = recoveryRecord();
-  record.id = 'finance:draft-1'; record.source = { kind: 'FINANCE_ENTRY', draftId:'draft-1', originalFileId:'receipt-r1' };
+  record.receiptLabel = 'H1'; record.id = 'finance:draft-1'; record.source = { kind: 'FINANCE_ENTRY', draftId:'draft-1', originalFileId:'receipt-r1' };
   const original = recoveryReceipt(env,'receipt-r1'); let saved;
   env.store.saveRecord = value => { saved = clone(value); };
   const person = env.ports.ensurePerson(record);
   const url = env.ports.fileReceipt(record,person);
   assert.equal(original.name,'sample.png'); assert.equal(original.folder,'original-folder');
   assert.notEqual(record.receiptCopyId,original.id); assert.equal(saved.receiptCopyId,record.receiptCopyId);
-  const copy=env.files.get(record.receiptCopyId); assert.equal(copy.name,'1.png'); assert.equal(copy.folder,person.receiptFolderId);
+  const copy=env.files.get(record.receiptCopyId); assert.equal(copy.name,'H1.png'); assert.equal(copy.folder,person.receiptFolderId);
   assert.equal(url,copy.getUrl()); const count=env.files.size;
   assert.equal(env.ports.fileReceipt(record,person),url); assert.equal(env.files.size,count);
 });
@@ -463,4 +463,11 @@ test('a changed source size is rejected before loading unexpectedly large receip
   const person=env.ports.ensurePerson(record);original.getSize=()=>100*1024*1024;
   original.getBlob=()=>assert.fail('Changed-size source bytes must not be loaded');
   assert.throws(()=>env.ports.fileReceipt(record,person),/confirmed receipt/);
+});
+
+test('category Form receipts use their assigned label on filing and repeat retries', () => {
+  const env=environment();env.record.receiptLabel='G1';const person=env.ports.ensurePerson(env.record);
+  const receipt={name:'Photo.PNG',getName(){return this.name;},getMimeType:()=> 'image/png',setName(name){this.name=name;return this;},moveTo(){return this;},getUrl:()=> 'receipt-url'};
+  env.files.set('receipt-file',receipt);env.ports.fileReceipt(env.record,person);env.ports.fileReceipt(env.record,person);
+  assert.equal(receipt.name,'G1.png');assert.equal(env.record.receiptNumber,1);
 });

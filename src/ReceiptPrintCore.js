@@ -93,9 +93,14 @@ var ReceiptPrintCore = (function () {
     handlingById = handlingById || {};
     var people = list(selection.personKeys, 'Claimants'), selected = list(selection.selectedIds, 'Selected receipts'), excluded = list(selection.excludedIds, 'Excluded receipts');
     if (people && !people.size) people = null; // The finance selector uses an empty claimant list for everyone.
-    var ids = new Set(), numbers = new Set();
+    var ids = new Set(), numbers = new Set(), labels = new Set();
     records.forEach(function (record) {
       if (!record || typeof record.id !== 'string' || !record.id || ids.has(record.id) || !integer(record.receiptNumber, 1, Number.MAX_SAFE_INTEGER) || numbers.has(record.receiptNumber)) throw new Error('Duplicate or invalid receipt identity/number.');
+      if (Object.prototype.hasOwnProperty.call(record, 'receiptLabel')) {
+        var value = record.receiptLabel;
+        if (typeof value !== 'string' || !/^[A-Z][1-9][0-9]*$/.test(value) || !Number.isSafeInteger(Number(value.slice(1))) || labels.has(value)) throw new Error('Duplicate or invalid category receipt number.');
+        labels.add(value);
+      }
       ids.add(record.id); numbers.add(record.receiptNumber);
     });
     var scope = records.filter(function (record) { return record.week === selection.week && (!people || people.has(record.personKey)); }).sort(function (a, b) { return a.receiptNumber - b.receiptNumber; });
@@ -118,7 +123,7 @@ var ReceiptPrintCore = (function () {
       }
       var fileId = mode === 'physical' ? null : (record.receiptCopyId || (record.payload || {}).receiptFileId);
       if (mode === 'receipt' && (typeof fileId !== 'string' || !/^[\w-]+$/.test(fileId))) throw new Error(reference + ': receipt source is missing or invalid.');
-      entries.push({ id: record.id, reference: reference, receiptNumber: record.receiptNumber, fullName: text((record.payload || {}).fullName, 'Claimant name', 200), week: record.week,
+      entries.push({ id: record.id, reference: reference, receiptNumber: record.receiptNumber, receiptLabel: record.receiptLabel, fullName: text((record.payload || {}).fullName, 'Claimant name', 200), week: record.week,
         mode: mode, backup: status.backup, receiptFileId: fileId, widthMm: h.widthMm === undefined ? 80 : h.widthMm,
         rotation: h.rotation === undefined ? 0 : h.rotation, label: h.label ? clone(h.label) : null, scaleMode: 'actual-size', slotWidthMm: 80, slotHeightMm: 120 });
     });

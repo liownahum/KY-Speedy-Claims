@@ -196,3 +196,13 @@ test('manual provenance survives reviewed correction and permanent cancellation'
   assert.equal(updated.payload.description,'Reviewed manual receipt');assert.deepEqual(updated.source,original);
   assert.equal(updated.corrections[0].reason,'Clarified item');assert.equal(updated.cancellation.by,'');
 });
+
+
+test('finance and Form allocations share the category counter and finance results show it', () => {
+  const e=environment();e.config.categories=[{name:'Games',prefix:'G'},{name:'Hospitality',prefix:'H'}];
+  const existing=core.normalize({id:'form1',email:'other@example.com',fullName:'Other Synthetic',paymentDetails:'TEST',paymentType:'PayNow',purchaseDate:'2026-11-01',description:'Synthetic',amount:'1.00',fileIds:['other-file'],category:'Games',receiptType:'E-receipt',congregation:'Youth',submittedAt:'2026-12-03T02:00:00Z',localSubmittedDate:'2026-12-03'},e.config);
+  Object.assign(existing,{receiptNumber:1,reference:'TEST-000001',receiptLabel:'G1',status:'DONE',receiptsReady:true});e.records.set(existing.id,existing);
+  const preview=e.context.previewFinanceEntry(fields({category:'Games'}));assert.equal(e.records.size,1);
+  const result=e.context.submitFinanceEntry(preview.draftId);assert.equal(result.receiptNumber,'G2');
+  assert.equal(e.context.submitFinanceEntry(preview.draftId).receiptNumber,'G2');assert.equal(e.records.size,2);
+});

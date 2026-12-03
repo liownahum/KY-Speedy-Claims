@@ -41,8 +41,8 @@ var VoucherCore = (function () {
     var descriptions = [];
     var congregations = [];
     var rows = Array.from(payload.claims, function (claim, index) {
-      if (!claim || !Number.isSafeInteger(claim.receiptNumber) || claim.receiptNumber < 1) {
-        throw new Error('Claim ' + (index + 1) + ' needs a positive integer receipt number.');
+      if (!claim || !((Number.isSafeInteger(claim.receiptNumber) && claim.receiptNumber > 0) || (typeof claim.receiptNumber === 'string' && /^[A-Z][1-9][0-9]*$/.test(claim.receiptNumber) && Number.isSafeInteger(Number(claim.receiptNumber.slice(1)))))) {
+        throw new Error('Claim ' + (index + 1) + ' needs a positive integer receipt number or category number such as G1.');
       }
       if (seen.has(claim.receiptNumber)) throw new Error('Duplicate receipt number in voucher.');
       seen.add(claim.receiptNumber);

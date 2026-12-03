@@ -78,7 +78,7 @@ One submission represents one receipt and one claim row. Multiple pages of the s
 
 - Finance enters an event-specific category name/letter list during setup; claimants select the category and Hardcopy/E-receipt on the form (D17).
 - An event already using categories may add another unique category and unused letter after submissions exist. Apply the list through Prepare event / apply settings on the same installation.
-- Active category names and letters remain fixed; only additions are supported. Existing claims retain their category, letter and receipt type, and receipt numbering continues across the whole event.
+- Active category names and letters remain fixed; only additions are supported. Existing claims retain their category, letter and receipt type, and each category has its own increasing receipt number across the whole event, shared by all claimants, weeks and entry routes (G1, G2; H1). Existing receipt numbers remain fixed; cancellation and category correction do not recycle or change them.
 - The form choices and processor's applied configuration must agree. Editing only the form's dropdown is not a supported category update.
 - Enabling categories on an already-active or already-used form that originally had none requires migration review. Tracker serial allocation and external finance-tracker synchronisation remain separate work.
 

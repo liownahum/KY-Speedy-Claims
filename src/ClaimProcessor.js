@@ -20,9 +20,8 @@ var ClaimProcessor = (function () {
       }
       if (input.source && input.source.kind === 'FINANCE_ENTRY') normalized.source = JSON.parse(JSON.stringify(input.source));
       record = Object.assign(normalized, {
-        receiptNumber: ClaimCore.nextReceipt(records), status: 'PENDING', receiptsReady: false, error: ''
-      });
-      record.reference = config.eventCode + '-' + String(record.receiptNumber).padStart(6, '0');
+        status: 'PENDING', receiptsReady: false, error: ''
+      }, ClaimCore.allocateReceipt(records, normalized, config));
       store.saveRecord(record); // Persist number and response ID before any Drive side effects.
     }
     var recoveryPerson = store.getMeta && store.getMeta('RecoveryPeople', record.personKey);

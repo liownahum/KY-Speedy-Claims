@@ -167,15 +167,54 @@ var ClaimCore = (function () {
     var ids = new Set();
     var numbers = new Set();
     var highest = 0;
+    var labels = new Set();
     records.forEach(function (record) {
       if (!record.id || ids.has(record.id) || !Number.isSafeInteger(record.receiptNumber) || record.receiptNumber < 1 || numbers.has(record.receiptNumber)) {
         throw new Error('Claim register contains duplicate or invalid identities/numbers.');
+      }
+      if (Object.prototype.hasOwnProperty.call(record, 'receiptLabel')) {
+        if (!validReceiptLabel(record.receiptLabel) || labels.has(record.receiptLabel)) throw new Error('Claim register contains duplicate or invalid category receipt numbers.');
+        labels.add(record.receiptLabel);
       }
       ids.add(record.id); numbers.add(record.receiptNumber);
       highest = Math.max(highest, record.receiptNumber);
     });
     if (!Number.isSafeInteger(highest + 1)) throw new Error('Receipt sequence is exhausted.');
     return highest + 1;
+  }
+  function validReceiptLabel(value) {
+    return typeof value === 'string' && /^[A-Z][1-9][0-9]*$/.test(value) && Number.isSafeInteger(Number(value.slice(1)));
+  }
+  function receiptDisplay(record) {
+    if (Object.prototype.hasOwnProperty.call(record, 'receiptLabel')) {
+      if (!validReceiptLabel(record.receiptLabel)) throw new Error('Invalid category receipt number.');
+      return record.receiptLabel;
+    }
+    return record.receiptNumber;
+  }
+  function allocateReceipt(records, normalized, config) {
+    var number = nextReceipt(records), identity = { receiptNumber: number, reference: config.eventCode + '-' + String(number).padStart(6, '0') };
+    var prefix = normalized.payload.categoryPrefix;
+    if (prefix) {
+      if (!/^[A-Z]$/.test(prefix)) throw new Error('Invalid category letter for receipt numbering.');
+      // Count saved labels, including cancelled/error claims and corrected categories.
+      // Legacy numeric claims do not retroactively consume category numbers.
+      var highest = records.reduce(function (max, record) {
+        return record.receiptLabel && record.receiptLabel[0] === prefix ? Math.max(max, Number(record.receiptLabel.slice(1))) : max;
+      }, 0);
+      if (!Number.isSafeInteger(highest + 1)) throw new Error('Category receipt sequence is exhausted.');
+      identity.receiptLabel = prefix + String(highest + 1);
+    }
+    return identity;
+  }
+  function findReceipt(records, selector, includeId) {
+    var value = String(selector || '').trim();
+    var number = /^\d+$/.test(value) ? Number(value) : null;
+    var matches = records.filter(function (r) {
+      return (includeId && r.id === value) || r.reference === value || String(receiptDisplay(r)) === value || (number !== null && r.receiptNumber === number);
+    });
+    if (matches.length > 1) throw new Error('Ambiguous receipt lookup. Use the full event reference.');
+    return matches[0];
   }
   function weekKey(record) { return record.personKey + '|' + record.week; }
   function weeklyPayload(records, current, config) {
@@ -198,7 +237,7 @@ var ClaimCore = (function () {
         if (record.payload.currency && record.payload.currency !== 'SGD') {
           description += ' [' + record.payload.currency + ' ' + (record.payload.originalAmountCents / 100).toFixed(2) + ' x ' + record.payload.exchangeRate + ' SGD]';
         }
-        return { receiptNumber: record.receiptNumber, description: description, congregation: record.payload.congregation, amountCents: record.payload.amountCents };
+        return { receiptNumber: receiptDisplay(record), description: description, congregation: record.payload.congregation, amountCents: record.payload.amountCents };
       })
     };
     if (first.paymentType) result.paymentType = first.paymentType;
@@ -210,6 +249,6 @@ var ClaimCore = (function () {
     var fallback = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/heic': 'heic', 'image/webp': 'webp' };
     return String(number) + '.' + (extension ? extension[1].toLowerCase() : fallback[mimeType] || 'img');
   }
-  return { normalize: normalize, categories: categories, categoryChanges: categoryChanges, money: money, exchangeRate: exchangeRate, currencySettings: currencySettings, amountSnapshot: amountSnapshot, monday: monday, nextReceipt: nextReceipt, weekKey: weekKey, weeklyPayload: weeklyPayload, receiptFilename: receiptFilename };
+  return { normalize: normalize, categories: categories, categoryChanges: categoryChanges, money: money, exchangeRate: exchangeRate, currencySettings: currencySettings, amountSnapshot: amountSnapshot, monday: monday, nextReceipt: nextReceipt, allocateReceipt: allocateReceipt, receiptDisplay: receiptDisplay, validReceiptLabel: validReceiptLabel, findReceipt: findReceipt, weekKey: weekKey, weeklyPayload: weeklyPayload, receiptFilename: receiptFilename };
 }());
 if (typeof module !== 'undefined') module.exports = ClaimCore;

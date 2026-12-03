@@ -98,7 +98,7 @@ For example:
 
 These are examples; enter the list that suits your event. Another event can use a completely different list. Use one letter from A to Z per category, with no repeated names or letters. The category letter is separate from the event code: **CAMP26** identifies the whole camp, while **G** identifies Games within it. Leave the list empty only if the event does not use expense categories.
 
-When you prepare the event, the form gains two required dropdowns: **Expense category**, using your list, and **Receipt type**, with **Hardcopy** and **E-receipt**. You do not need to add these questions yourself. The letter is saved with the claim for the planned finance-tracker connection; tracker serials such as G1 are not generated yet.
+When you prepare the event, the form gains two required dropdowns: **Expense category**, using your list, and **Receipt type**, with **Hardcopy** and **E-receipt**. You do not need to add these questions yourself. The letter starts that category’s receipt numbers: Games/G uses G1, G2; Hospitality/H starts at H1. Each category’s counter continues across all claimants and weeks in this event, including Form submissions and finance entries. External finance-tracker synchronisation is separate.
 
 #### Choose currencies (optional)
 
@@ -169,7 +169,11 @@ In the separate test event:
 5. Open the weekly spreadsheet linked from either entry. It should contain two claim rows with a total of **19.75**.
 6. Try [creating the weekly PDFs](#create-the-weekly-pdfs) and check the result.
 
-In a brand-new event, these should be receipts **1** and **2**. If you already submitted a test, the next numbers will be used. Do not delete records to restart numbering. Keep preview testing in a separate event from real claims.
+In a brand-new event, Games then Hospitality receive **G1** and **H1**; two Games claims receive **G1** and **G2**. Without categories they remain **1** and **2**. If you already submitted a test, the next numbers will be used. Do not delete records to restart numbering. Keep preview testing in a separate event from real claims.
+
+Category counters span the entire event and do not restart each week or for each person. A reserved number remains used even if filing fails or the claim is cancelled. Retry uses the same number. A later category correction keeps the originally assigned receipt number and records the corrected category separately; it does not rename historical receipts. Existing numeric claims and saved PDFs stay unchanged when upgrading, and new category sequences start at 1 when no category numbers have been assigned. Do not delete register rows to reset numbering.
+
+This behaviour is in source preview **0.4.0-preview.2**, which needs installation in Google and its own [native acceptance checks](CategoryReceiptNumberingPlan.md#native-acceptance-checklist-not-run-for-this-change). Earlier native tests used numeric receipts.
 
 ### 7. Give claimants the correct link
 
@@ -198,7 +202,7 @@ Open your setup spreadsheet and choose **KY Claims → Refresh status**. KY Setu
 
 Use each claim's receipt link to open the filed receipt, or its weekly spreadsheet link to open that person's voucher. You can also open **Claims folder** from KY Setup and find the person's folder. It contains their **Receipts** folder, weekly spreadsheets and exported PDFs.
 
-The register also shows **Expense category**, **Category letter** and **Receipt type**. Receipt type is independent of categories in the current build; older unanswered records remain unknown. These fields record the claimant's choices. They do not change the voucher's existing receipt numbering.
+The register also shows **Expense category**, **Category letter** and **Receipt type**. Receipt type is independent of categories in the current build; older unanswered records remain unknown. These fields record the claimant's choices. New category claims show the same assigned category number in the register, voucher, new filed receipt filename and print-pack label/index. The full event reference remains a separate lookup reference.
 
 If a response is missing from Claims, it may have been received but rejected before a claim record was created. Check the form's **Responses** tab and ask your technical helper to investigate. The counts in KY Setup cannot show responses that have no claim record yet.
 

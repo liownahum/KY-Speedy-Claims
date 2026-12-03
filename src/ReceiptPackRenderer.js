@@ -100,6 +100,7 @@ var ReceiptPackRenderer = (function () {
       var file = ordered[fi], ref = file.reference, id = file.id;
       if (typeof id !== 'string' || !id || ids.has(id)) fail(ref, 'Receipt selection contains an invalid or duplicate claim.'); ids.add(id);
       if (!Number.isSafeInteger(file.receiptNumber) || file.receiptNumber < 1 || typeof ref !== 'string' || !ref || typeof (file.fullName || file.claimant) !== 'string' || !(file.fullName || file.claimant)) fail(ref, 'Receipt reference and full claimant name are required.');
+      if (file.receiptLabel !== undefined && (typeof file.receiptLabel !== 'string' || !/^[A-Z][1-9][0-9]*$/.test(file.receiptLabel) || !Number.isSafeInteger(Number(file.receiptLabel.slice(1))))) fail(ref, 'Invalid category receipt number.');
       var userRotation; try { userRotation = rotation(file.rotation); } catch (e) { fail(ref, e.message); }
       if (file.mode === 'physical' || file.kind === 'physical') {
         fragments.push({ file: file, kind: 'physical', width: (userRotation % 180 ? 120 : 80) * PT, height: (userRotation % 180 ? 80 : 120) * PT, sourcePage: 0, sourcePageCount: 0, fragment: 1, fragmentCount: 1 }); continue;
@@ -149,7 +150,7 @@ var ReceiptPackRenderer = (function () {
       if (!dedicated) { current = record; cursorX = MARGIN; cursorTop = height - MARGIN - 6; rowHeight = 0; } return record;
     }
     for (var gi = 0; gi < fragments.length; gi++) {
-      var g = fragments[gi], f = g.file, name = f.fullName || f.claimant, label = f.reference + ' | ' + name + (g.kind === 'physical' ? ' | PHYSICAL ORIGINAL — attach below' : ' | source ' + g.sourcePage + '/' + g.sourcePageCount) + (g.fragmentCount > 1 ? ' | continued ' + g.fragment + '/' + g.fragmentCount : '') + (f.backup ? ' | BACKUP COPY — original not held' : '');
+      var g = fragments[gi], f = g.file, name = f.fullName || f.claimant, label = (f.receiptLabel ? f.receiptLabel + ' | ' : '') + f.reference + ' | ' + name + (g.kind === 'physical' ? ' | PHYSICAL ORIGINAL — attach below' : ' | source ' + g.sourcePage + '/' + g.sourcePageCount) + (g.fragmentCount > 1 ? ' | continued ' + g.fragment + '/' + g.fragmentCount : '') + (f.backup ? ' | BACKUP COPY — original not held' : '');
       var labelWidth = Math.max(g.width, 80 * PT), labelHeight = wrap(label, labelWidth - 4, 9).length * 9 * 1.25 + 4, target, x, y, region;
       if (g.width > A4[0] - 2 * MARGIN + 0.001 || g.height + labelHeight > A4[1] - 2 * MARGIN - 30) {
         // Full-size PDFs get their own A4 page, including landscape when required.

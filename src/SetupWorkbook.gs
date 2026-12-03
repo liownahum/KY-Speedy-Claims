@@ -1,5 +1,5 @@
 /** Bound-spreadsheet interface. Each copied workbook must own a separate script project. */
-var KY_SETUP_VERSION_ = '0.4.0-preview.1';
+var KY_SETUP_VERSION_ = '0.4.0-preview.2';
 var KY_SETUP_SHEET_ = 'KY Setup';
 var KY_RESULTS_SHEET_ = 'KY Results';
 var KY_CATEGORIES_SHEET_ = 'KY Categories';
@@ -401,7 +401,7 @@ function cancelClaimEvent() {
     if (reason.getSelectedButton() !== ui.Button.OK) return { status: 'ABORTED' };
     var text = reason.getResponseText().trim();
     if (!text || text.length > 500) throw new Error('Enter a cancellation reason of 1 to 500 characters.');
-    var confirmation = record.reference + '\n' + record.payload.fullName + '\nWeek of ' + record.week +
+    var confirmation = ClaimCore.receiptDisplay(record) + ' · ' + record.reference + '\n' + record.payload.fullName + '\nWeek of ' + record.week +
       '\nSGD ' + (record.payload.amountCents / 100).toFixed(2) + '\n' + record.payload.description + '\n\nReason: ' + text +
       '\n\nKeep the number and receipt; remove this claim from the active voucher. Earlier PDFs remain: replace any previously prepared or submitted voucher. This does not reverse a payment. Continue?';
     if (ui.alert('Confirm cancellation', confirmation, ui.ButtonSet.YES_NO) !== ui.Button.YES) return { status: 'ABORTED' };
@@ -534,17 +534,17 @@ function correctClaimEvent() {
     var page = 0, selector;
     while (true) {
       var choices = candidates.slice(page * 20, (page + 1) * 20).map(function (item, index) {
-        return 'R' + (page * 20 + index + 1) + ': ' + item.email + ' | ' + (item.week || item.submittedAt || '') + ' | ' + (item.error || item.status);
+        return 'RAW' + (page * 20 + index + 1) + ': ' + item.email + ' | ' + (item.week || item.submittedAt || '') + ' | ' + (item.error || item.status);
       }).join('\n');
-      selector = ask('Find the claim', 'Enter a receipt number, event reference or Form response ID. For an incomplete response below enter R1, R2, etc.\nPage ' + (page + 1) + ' of ' + Math.max(1, Math.ceil(candidates.length / 20)) + '. Enter NEXT or BACK to change page.\n' + choices);
+      selector = ask('Find the claim', 'Enter a receipt number, event reference or Form response ID. For an incomplete response below enter RAW1, RAW2, etc.\nPage ' + (page + 1) + ' of ' + Math.max(1, Math.ceil(candidates.length / 20)) + '. Enter NEXT or BACK to change page.\n' + choices);
       if (selector === null) return { status: 'ABORTED' };
       selector = selector.trim();
       if (selector.toUpperCase() === 'NEXT') { page = Math.min(page + 1, Math.max(0, Math.ceil(candidates.length / 20) - 1)); continue; }
       if (selector.toUpperCase() === 'BACK') { page = Math.max(0, page - 1); continue; }
       break;
     }
-    if (/^R\d+$/i.test(selector)) {
-      var chosen = candidates[Number(selector.slice(1)) - 1];
+    if (/^RAW\d+$/i.test(selector)) {
+      var chosen = candidates[Number(selector.slice(3)) - 1];
       if (!chosen) throw new Error('Choose one of the listed incomplete responses.');
       selector = chosen.responseId;
     }

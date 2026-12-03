@@ -61,7 +61,7 @@ function getReceiptPackContext(selectedWeek) {
       claims: records.filter(function (r) { return r.week === week; }).sort(function (a, b) { return a.receiptNumber - b.receiptNumber; }).map(function (r) {
         var handling = s.store.getMeta('ReceiptHandling', r.id) || {}, eligibility = ReceiptPrintCore.eligibility(r, handling);
         if (claimPackRecovery_(s.store, r)) eligibility = { mode: 'review', eligible: false, reason: 'Finish pending recovery before preparing this receipt.', backup: false };
-        return { id: r.id, status: r.status, reference: r.reference, receiptNumber: r.receiptNumber, fullName: r.payload.fullName, personKey: r.personKey, receiptFileId: r.receiptCopyId || r.payload.receiptFileId, receiptUrl: r.receiptUrl || '', receiptType: handling.receiptType || r.payload.receiptType || '', handling: handling, eligibility: eligibility,
+        return { id: r.id, status: r.status, reference: r.reference, receiptNumber: r.receiptNumber, receiptLabel: r.receiptLabel, fullName: r.payload.fullName, personKey: r.personKey, receiptFileId: r.receiptCopyId || r.payload.receiptFileId, receiptUrl: r.receiptUrl || '', receiptType: handling.receiptType || r.payload.receiptType || '', handling: handling, eligibility: eligibility,
           priorPacks: history.filter(function (j) { return j.entries.some(function (e) { return e.id === r.id; }); }).map(function (j) { return { id: j.id, pdfUrl: j.pdfUrl }; }) };
       }), history: history.map(function (j) { return { id: j.id, week: j.week, createdAt: j.createdAt, pdfUrl: j.pdfUrl, indexUrl: j.indexUrl }; }) };
   });

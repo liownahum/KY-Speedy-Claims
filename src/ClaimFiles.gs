@@ -99,7 +99,7 @@ function claimFilePorts_(config, store) {
     var file = DriveApp.getFileById(record.receiptCopyId || record.payload.receiptFileId);
     verifyFinanceReceipt(record, file);
     var originalName = record.source && record.source.kind === 'FINANCE_ENTRY' && record.source.originalName;
-    var name = ClaimCore.receiptFilename(record.receiptNumber, originalName || file.getName(), file.getMimeType());
+    var name = ClaimCore.receiptFilename(ClaimCore.receiptDisplay(record), originalName || file.getName(), file.getMimeType());
     file.setName(name);
     file.moveTo(DriveApp.getFolderById(person.receiptFolderId));
     return file.getUrl();
@@ -219,7 +219,7 @@ function claimFilePorts_(config, store) {
           }
           if (!source || (source.isTrashed && source.isTrashed())) throw new Error('Receipt is deleted or unavailable.');
           verifyFinanceReceipt(record, source);
-          var name = ClaimCore.receiptFilename(record.receiptNumber, source.getName(), source.getMimeType());
+          var name = ClaimCore.receiptFilename(ClaimCore.receiptDisplay(record), source.getName(), source.getMimeType());
           var copied = source.makeCopy(name, DriveApp.getFolderById(job.targetPerson.receiptFolderId));
           verifiedTemporaryCopy(record, copied);
           job.receiptCopies[record.id] = { id: copied.getId(), url: copied.getUrl() };

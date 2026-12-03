@@ -228,7 +228,7 @@ Event code/title are immutable after initial configuration. Internal configurati
 
 Category names are trimmed and limited to 80 characters; letters are trimmed and uppercased. The normalised JSON is limited to 4,000 UTF-8 bytes to leave room for installation metadata in the [9 KB property value limit](https://developers.google.com/apps-script/guides/services/quotas). Blank table rows are ignored; partial rows and duplicate names/letters fail before settings are written. Category and receipt-type questions use required [ListItem choices](https://developers.google.com/apps-script/reference/forms/list-item). They are matched by saved ID or unique title for setup recovery; ambiguous or incorrectly typed questions stop for review.
 
-Before activation, mappings can be revised. Active mappings allow additions only, preserving existing exact name/letter pairs so unreserved responses remain interpretable. Enabling categories on an already-active legacy form, or an inactive form that already has responses, stops for migration review. Adding a property alone does not change submission interpretation: `config.categories` is the applied snapshot. New claims validate and retain category/name when categories are configured. Receipt type is now independent of categories, with a completed-upgrade cutoff preserving earlier unanswered receipts. New claims retain their receipt origin in the canonical payload; retries of reserved claims keep that snapshot. Global receipt numbers, official voucher layout, and receipt filenames remain unchanged. Tracker SN allocation and external-sheet sync are not implemented by this extension.
+Before activation, mappings can be revised. Active mappings allow additions only, preserving existing exact name/letter pairs so unreserved responses remain interpretable. Enabling categories on an already-active legacy form, or an inactive form that already has responses, stops for migration review. Adding a property alone does not change submission interpretation: `config.categories` is the applied snapshot. New claims validate and retain category/name when categories are configured. Receipt type is now independent of categories, with a completed-upgrade cutoff preserving earlier unanswered receipts. New claims retain their receipt origin in the canonical payload; retries of reserved claims keep that snapshot. In 0.4.0-preview.2, new category claims receive immutable `receiptLabel` values such as G1/G2/H1. `receiptNumber` remains the globally unique internal integer; `reference` remains the event code plus that zero-padded integer. `ClaimCore.allocateReceipt` validates the ledger and assigns max(saved suffix for prefix)+1, including cancelled/error records and labels whose payload category was later corrected. Legacy numeric records are not backfilled. `receiptDisplay` supplies register column B, voucher rows, new copy filenames and finance results. Receipt-pack entries carry both the integer for ordering and the label for printing/indexing; the full reference remains present. External-sheet sync is not implemented.
 
 An active event with non-empty `config.categories` can therefore append categories **after submissions exist**. The guided path is `prepareClaimEvent` → `claimSetupApply_` (read/normalise KY Categories, check `ClaimCore.categoryChanges`, save `PIPELINE_CATEGORIES`) → `setupClaimPipeline_`. Its active branch calls `claimConfigureCategories_` on the existing form. That helper checks the old mappings, updates/reuses the required list items, and saves the applied `config.categories`. This path retains the form/resource IDs and active state; it does not require activation or replace the submission trigger. Existing category/letter pairs must remain exact; names and letters for additions must pass uniqueness validation.
 
@@ -270,14 +270,14 @@ For a new response, `ClaimCore.normalize` validates required text, email, timest
 
 The processor rejects an uploaded Drive file ID already linked to another response. This is an identity check, not content-based duplicate-receipt detection. Another upload of the same image can have a different ID and is not detected by this check.
 
-`nextReceipt` validates the existing ledger and returns the maximum assigned number plus one. It does not derive the number from the row count or claimant. The new `PENDING` record, number, and padded event reference are saved **before Drive effects**. Deleting a row is therefore not an accepted way to cancel a claim or release a number.
+`nextReceipt` validates the existing ledger and returns the maximum private integer identity plus one. `allocateReceipt` also assigns the next independent category label when a category is present. Neither sequence derives from the row count or claimant. The new `PENDING` record, numeric identity, optional category label and padded event reference are saved **before Drive effects**. Deleting a row is therefore not an accepted way to cancel a claim or release a number.
 
 After reservation the processor:
 
 1. Ensures the person's folder metadata and the week workbook/header snapshot.
 2. Saves the weekly workbook ID on the claim.
 3. Renames/moves the original receipt file, marks `receiptsReady`, and saves that stage.
-4. Reconstructs the week from matching receipt-ready canonical records excluding `CANCELLED`, ordered by receipt number.
+4. Reconstructs the week from matching receipt-ready canonical records excluding `CANCELLED`, ordered by private integer allocation identity, with saved category numbers displayed.
 5. Calls `renderWeek` and finally saves status `DONE` with an empty error.
 
 Failures inside this effects phase attempt to save `ERROR` and a bounded error message, then propagate the exception. Validation failures before reservation do not create Claims rows. The reservation write itself is outside the effects `try` block; a failed/uncertain reservation can leave a stored `PENDING` record rather than `ERROR`. A later retry looks up the response ID before allocating another number.
@@ -345,7 +345,7 @@ Each attempt reloads configuration and processes under its own lock. A `finally`
 
 ### Permanent claim cancellation
 
-`cancelClaimSubmission(receipt, reason)` resolves an event-local receipt number or exact full reference under `claimLock_`. `ClaimProcessor.cancel` requires a reason of 1–500 characters and saves `CANCELLED` with immutable cancellation reason, UTC time and `pending: true` **before** rebuilding. The user chose to keep the existing permissions: no operator identity API is called, `by` remains empty for new cancellations, and the register displays Not recorded. Cancellation requires no operator identity scope; the effective/trigger owner's identity is never substituted. The later finance HTML dialog separately adds the explicitly approved container-UI scope. The original payload, amount, number, receipt and weekly file links are retained. Repeated cancellations preserve the original audit, and `process` treats CANCELLED as terminal. A separate replacement submission needs a fresh upload/file ID and receives the next event-wide number; it follows its own submission week. Replacement linking and undo are not implemented.
+`cancelClaimSubmission(receipt, reason)` resolves an event-local receipt number or exact full reference under `claimLock_`. `ClaimProcessor.cancel` requires a reason of 1–500 characters and saves `CANCELLED` with immutable cancellation reason, UTC time and `pending: true` **before** rebuilding. The user chose to keep the existing permissions: no operator identity API is called, `by` remains empty for new cancellations, and the register displays Not recorded. Cancellation requires no operator identity scope; the effective/trigger owner's identity is never substituted. The later finance HTML dialog separately adds the explicitly approved container-UI scope. The original payload, amount, number, receipt and weekly file links are retained. Repeated cancellations preserve the original audit, and `process` treats CANCELLED as terminal. A separate replacement submission needs a fresh upload/file ID and receives the next number for its category (or the next numeric identity without categories); it follows its own submission week. Replacement linking and undo are not implemented.
 
 `weeklyPayload` excludes CANCELLED records regardless of `receiptsReady`. `rebuildCancelledWeek` reloads existing week metadata and stages the reduced voucher in the same workbook. With no receipt-ready active claims, it publishes a verified zero-total **NO ACTIVE CLAIMS — DO NOT SUBMIT** notice instead of passing an empty claim list to the voucher renderer. The same pointer/cleanup recovery applies. If cancellation occurred before any weekly workbook existed, no workbook is created; a saved file link with missing metadata stops for review.
 
@@ -365,7 +365,7 @@ Claim limits include email 254 characters, full name/payment details 200 each, i
 
 `ClaimRecovery.preview` validates allowed changes and projected same-week header consistency. Name, payment details and method corrections apply to all active claims for that person/week; claim-level fields apply to the selected response. Immutable identity, submission week, receipt number and file IDs are not arbitrary correction fields. Preview tokens include relevant records/settings; application rereads current state and original raw responses, rejecting a stale preview before writing.
 
-Correction journals retain original/before/after values, UTC time and reason. They do not request operator identity. The journal starts PREPARED without canonical effects; activation checks that saved source records still match, then publishes the blocks and PENDING phase. A stale prepared operation enters ABORTING/ABORTED and clears only its own blocks. Imported response numbers reconcile against the live ledger at canonical reservation. The journal and week block are published before group updates. Resume reapplies the desired records, files available receipts, forces a fresh staged render and marks records DONE only after successful work. An accepted formerly unrecorded response receives the next event-wide number; existing numbers stay fixed. Cancelled records cannot be corrected back to active.
+Correction journals retain original/before/after values, UTC time and reason. They do not request operator identity. The journal starts PREPARED without canonical effects; activation checks that saved source records still match, then publishes the blocks and PENDING phase. A stale prepared operation enters ABORTING/ABORTED and clears only its own blocks. Imported response numbers reconcile against the live ledger at canonical reservation. The journal and week block are published before group updates. Resume reapplies the desired records, files available receipts, forces a fresh staged render and marks records DONE only after successful work. An accepted formerly unrecorded response receives the next number for its category (or the next numeric identity without categories); existing numbers stay fixed. Cancelled records cannot be corrected back to active.
 
 Regeneration uses canonical records first, preserving corrections, cancellations and historical conversion snapshots. It also validates raw responses not yet recorded, previews processable imports and reports invalid unrecorded responses. The regeneration adapters preflight canonical and import receipt sources during preview and again before journaling; missing/trashed/unsupported sources prevent starting a new operation. A file becoming unavailable later still leaves a resumable, blocked recovery requiring restoration. `regeneratePerson` creates replacement person resources, copies available receipt bytes and reconstructs weekly workbooks while retaining original folders/files/PDFs. It publishes replacement references through journaled steps. Permanently missing bytes cannot be fabricated. Review reported omissions/errors rather than assuming DONE proves every raw response was accepted.
 
@@ -453,7 +453,8 @@ The preview.2 push check on 1 December 2026 passed **275 individual cases across
 | `core.test.js` | Voucher row planning, dates/cents, literal text, print bounds, text sizing. |
 | `renderer.test.js` | Template guards, resizing, validation, total checks, PDF response validation. |
 | `prototype.test.js` | Copy/import selection, Drive v2/v3 handling, master protection, synthetic runs. |
-| `claims.test.js` | Validation, claimant/week grouping, global numbering, idempotence, failures and stored-payload retries. |
+| `claims.test.js` | Validation, claimant/week grouping, internal numeric identities, idempotence, failures and stored-payload retries. |
+| `category-numbering.integration.test.js` | Independent category counters, legacy compatibility, cancellation/retry/correction, recovery interleaving, voucher numbers and pack metadata. |
 | `claim-store.test.js` | Register headers, upserts, authoritative JSON, corrupt/duplicate identities. |
 | `claim-files.test.js` | Folder identity, stable workbooks, staging/publication/cleanup recovery, name collisions, receipt moves. |
 | `pipeline-entry.test.js` | Setup/activation, settings, response extraction, retry fairness, and controller-to-processor scenarios. |
@@ -490,7 +491,7 @@ These stories summarise the accepted scope and current delivery boundaries; they
 | US01 | Finance IC | Set up an independent event | Other events' records and numbering stay separate. | Standalone setup/activation and copied blank workbook tested under one account; second-IC installation pending. |
 | US02 | Finance IC | Keep claims under the event's planning folder | Event documents have one organised location. | Parent-folder property and guided folder-link input; own-account initial preparation and existing-root relocation exercised natively. Shared-folder access remains pending. |
 | US03 | Claimant | Submit one expense and receipt through a form | I do not need to create vouchers manually. | Browser form and collected email. |
-| US04 | Finance IC | Number receipts across all claimants | Receipts, register rows, and vouchers share a reference. | Persisted event-wide sequence. |
+| US04 | Finance IC | Number receipts across all claimants | Receipts, register rows, and vouchers share a reference. | Private event-wide identity plus persisted independent category receipt sequences. |
 | US05 | Finance IC | Reuse each person's weekly workbook | Weekly claims stay together without duplicate rows. | Canonical rebuild and staged replacement. |
 | US06 | Finance IC | Default Youth or ask for congregation | The form asks only the relevant questions. | Script Property applied by setup/activation. |
 | US07 | Finance IC | Retry interrupted processing | Saved IDs and numbers are reused. | Manual fair retry batches; cross-service failure limits apply. |
@@ -562,7 +563,7 @@ Extensions: no current-week claims produces no PDFs; incomplete/missing/stale st
 | Claimant | Identity derived from the collected email address. |
 | Submission week | Monday–Sunday in Singapore, determined from submission time. |
 | Receipt number | Installation-wide positive integer reserved for one response. |
-| Reference | Event code plus zero-padded receipt number, for example `CAMP26-000001`. |
+| Reference | Event code plus zero-padded private integer identity, for example `CAMP26-000001`. |
 | Canonical record | Saved Claim State JSON used for reconstruction and retries. |
 | Port | An injected store/effect function used by the processor. |
 | Pristine template | Separate blank copy used as the source for new voucher staging tabs. |
@@ -586,7 +587,7 @@ Use disposable event installations and fictional data. These are acceptance inst
 1. Submit through the actual browser form using synthetic details and amount `12.50`.
 2. Submit a second receipt with identical identity/header details and amount `7.25`.
 3. Expect `DONE` rows with numbers 1/2 in a fresh event, one claimant/week workbook, two claim rows, and total `19.75`.
-4. Submit from another account. Expect the next event-wide number and a separate claimant folder/workbook. Repeat with two identical display names to check identity separation.
+4. Submit from another account. Expect the next number for the selected category and a separate claimant folder/workbook; without categories, expect the next event-wide numeric number. Repeat with two identical display names to check identity separation.
 
 ### MT03 Week boundary and purchase date
 
@@ -629,7 +630,7 @@ Use disposable event installations and fictional data. These are acceptance inst
 1. Use fresh synthetic vouchers with 1, 2, 7, 8, 30, 31, and 75 claims. Verify exact rows, totals, helper validation, footer movement, and readable A4 output.
 2. Test long names/payment placeholders/descriptions and inspect every printed page. The previously accepted short/long samples do not establish every boundary case.
 3. Repeat installation under a second finance IC account. Verify ownership, upload destination, authorisation, trigger execution, access boundaries, and operation without the first IC's live records.
-4. Test genuinely simultaneous submissions for distinct event-wide numbers and no duplicate claimant/week resources.
+4. Test genuinely simultaneous submissions for distinct private identities and unique category receipt numbers (or numeric receipts without categories), with no duplicate claimant/week resources.
 
 ### MT09 Categories after submissions and claim cancellation
 
@@ -638,3 +639,12 @@ Follow [Add a category after submissions](form-pipeline-test.md#add-a-category-a
 Follow the [cancellation acceptance checklist](form-pipeline-test.md#cancellation-acceptance-checklist) for retained original identities, reduced totals, zero-active-claim notice, new-number replacement, repeated replay, pending repair and PDF blocking/revision behaviour. Native installation and prompt/abort checks are recorded in [live validation](live-validation.md#cancellation-extension-and-template-update--15-november-2026); they are not processing/recovery acceptance.
 
 Record the source fingerprint, inputs, account/setup context, observed IDs/counts/totals, errors, and PDF checks privately. Do not publish live financial data with the test report.
+
+
+## Category receipt numbering — 0.4.0-preview.2
+
+The [numbering plan](CategoryReceiptNumberingPlan.md) defines the upgrade boundary and native checklist. All four reservation sites use `ClaimCore.allocateReceipt`: ordinary processing (including finance), rejected-response correction preview, regeneration import preview and final recovery reservation. Previews persist no canonical number. `reserveNewRecords` adopts the current canonical label for a saved response, or recomputes a new label from the current ledger before any canonical write. The existing installation lock serialises reservation.
+
+The Claims sheet still stores authoritative JSON in O. Column B displays `receiptLabel` when present, and the integer for legacy rows; readback compares it to `receiptDisplay(record)`. `nextReceipt` checks unique integer identities and canonical unique labels. Category label suffixes must be positive safe integers, with uppercase A–Z and no leading zero. Voucher validation accepts either numeric legacy numbers or these category labels. New copies use G1.ext; originals and old copies/PDFs are retained. Category correction does not change a saved label or move its sequence reservation.
+
+Correction/cancellation accept category labels, full references and existing private numeric lookup. Ambiguous matches stop for review. The correction menu uses RAW1/RAW2 for incomplete-response choices so a valid category receipt R1 remains addressable. No new OAuth scopes or operator identity collection are introduced. Current Google installations remain on earlier code until explicitly updated; older native evidence does not validate this feature.
