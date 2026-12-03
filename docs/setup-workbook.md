@@ -4,6 +4,10 @@ Each event uses a separate copy of a **blank Google spreadsheet with its own bou
 
 Start with the [Quick Start](QuickStart.md), then use the [Finance User Guide](UserGuide.md) as the main reference. Share the [Claimant Guide](ClaimantGuide.md) with submitters. The [Recovery Guide](RecoveryGuide.md) and [Handover Guide](HandoverGuide.md) cover exceptional work.
 
+## Finance entry and receipt-pack assets
+
+The current complete Code.gs embeds the restricted finance HTML dialog and pinned pdf-lib 1.17.1 browser runtime. Install the whole rebuilt bundle; no separate HTML file, web-app deployment, CDN is required. `showModalDialog` requires `script.container.ui`; the user approved that additional permission on 3 December 2026. Replace both the complete Code.gs and appsscript.json, then complete Google’s permission review. The earlier five-scope manifest is not sufficient for this new dialog. The new menu actions are **Add claim for someone** and **Prepare receipt print pack**. Preserve the existing event/properties/register on update, and use Prepare for the independent Receipt type question. Follow [finance entry and receipt printing](FinanceEntryAndReceipts.md); native installation and chunk-transfer acceptance are still pending.
+
 ## Finance IC: start an event
 
 1. Copy the prepared blank template under the account that will operate the event. Use desktop Google Sheets. Choose **KY Claims → Start / open setup** and complete Google's permission review.
@@ -23,7 +27,9 @@ Start with the [Quick Start](QuickStart.md), then use the [Finance User Guide](U
 | 1. Prepare event / apply settings | Create/resume resources and apply event/category/congregation/currency settings, including the currency draft. |
 | 2. Activate form | Check manual acknowledgements, install/reuse the submission trigger and open the form. |
 | Refresh status | Refresh links, processed-claim counts and latest automatic-export result. |
-| Retry incomplete submissions | Continue up to ten incomplete submissions or pending cancellation updates. |
+| Add claim for someone | Review a current-week finance entry for the real claimant email, preserving source/provenance and shared numbering. |
+| Prepare receipt print pack | Select/review receipts and physical attachment spaces; save a numbered A4 PDF and digital index. |
+| Retry incomplete submissions | Continue up to ten incomplete responses, canonical finance entries or pending cancellation updates; report Form-discovery gaps explicitly. |
 | Cancel claim | Permanently exclude a claim while retaining its original number, receipt and audit. |
 | Review / correct a claim | Preview agreed changes, record a reason and rebuild affected vouchers. |
 | Rebuild a person’s claims folder | Preview and reconstruct replacement person resources from available saved records/receipts. |

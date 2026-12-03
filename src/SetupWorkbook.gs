@@ -1,5 +1,5 @@
 /** Bound-spreadsheet interface. Each copied workbook must own a separate script project. */
-var KY_SETUP_VERSION_ = '0.3.0-preview.2';
+var KY_SETUP_VERSION_ = '0.4.0-preview.1';
 var KY_SETUP_SHEET_ = 'KY Setup';
 var KY_RESULTS_SHEET_ = 'KY Results';
 var KY_CATEGORIES_SHEET_ = 'KY Categories';
@@ -20,6 +20,9 @@ function onOpen() {
     .addItem('1. Prepare event / apply settings', 'prepareClaimEvent')
     .addItem('2. Activate form', 'activateClaimEvent')
     .addItem('Refresh status', 'refreshClaimSetup')
+    .addSeparator()
+    .addItem('Add claim for someone', 'addClaimForSomeoneEvent')
+    .addItem('Prepare receipt print pack', 'prepareReceiptPrintPackEvent')
     .addSeparator()
     .addItem('Retry incomplete submissions', 'retryClaimEvent')
     .addItem('Cancel claim', 'cancelClaimEvent')

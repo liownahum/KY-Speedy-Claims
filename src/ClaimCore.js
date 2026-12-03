@@ -136,7 +136,13 @@ var ClaimCore = (function () {
     if (config.categories && config.categories.length) {
       category = config.categories.find(function (value) { return value.name === input.category; });
       if (!category) throw new Error('Choose an expense category from this event\'s form.');
-      if (['Hardcopy', 'E-receipt'].indexOf(input.receiptType) === -1) throw new Error('Choose Hardcopy or E-receipt for the receipt type.');
+    }
+    // Receipt origin is independent of optional expense categorisation. Historical
+    // responses to a form without this question keep an unknown origin.
+    var receiptType = input.receiptType;
+    var receiptTypeRequired = Boolean(category) || (config.receiptTypeRequiredAfter && submitted.getTime() >= new Date(config.receiptTypeRequiredAfter).getTime());
+    if ((receiptTypeRequired || (receiptType !== undefined && receiptType !== null && receiptType !== '')) && ['Hardcopy', 'E-receipt'].indexOf(receiptType) === -1) {
+      throw new Error('Choose Hardcopy or E-receipt for the receipt type.');
     }
     var normalized = {
       id: text(input.id, 'Response ID'), personKey: email,
@@ -153,8 +159,8 @@ var ClaimCore = (function () {
     if (category) {
       normalized.payload.category = category.name;
       normalized.payload.categoryPrefix = category.prefix;
-      normalized.payload.receiptType = input.receiptType;
     }
+    if (['Hardcopy', 'E-receipt'].indexOf(receiptType) !== -1) normalized.payload.receiptType = receiptType;
     return normalized;
   }
   function nextReceipt(records) {

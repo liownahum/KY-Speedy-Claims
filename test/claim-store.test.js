@@ -49,6 +49,19 @@ function record() {
   };
 }
 
+test('finance and receipt metadata reject foreign reserved tabs while preserving existing claims', () => {
+  for (const name of ['FinanceDrafts', 'ReceiptHandling', 'ReceiptPackJobs', 'ReceiptPackParts']) {
+    const env = fixture(), store = env.open(); store.saveRecord(record());
+    const before = JSON.stringify(env.tabs.get('Claims').data), foreign = env.spreadsheet.insertSheet(name);
+    foreign.appendRow(['Unrelated notes', 'Keep this content']);
+    const original = JSON.stringify(foreign.data);
+    assert.throws(() => store.getMeta(name, 'operation'), /headers changed/);
+    assert.throws(() => store.saveMeta(name, 'operation', { id: 'operation' }), /headers changed/);
+    assert.equal(JSON.stringify(foreign.data), original);
+    assert.equal(JSON.stringify(env.tabs.get('Claims').data), before);
+  }
+});
+
 test('register initializes blank Claims and metadata tabs and reopens without losing rows', () => {
   const env = fixture(); const store = env.open();
   assert.equal(env.tabs.get('Claims').frozen, 1);

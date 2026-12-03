@@ -136,12 +136,16 @@ function claimConfigureCategories_(form, config, categories) {
     }
     var item = saved || matching[0];
     if (item && item.getType().toString() !== 'LIST') throw new Error('Unexpected question type: ' + field[1]);
+    if (id && !saved) throw new Error('A category or receipt-type question was deleted. Ask the maintainer to restore it.');
     if (config.active && previous.length && !saved) throw new Error('A category or receipt-type question was deleted. Ask the maintainer to restore it.');
+    if (field[0] === 'category' && !categories.length && !id && item) {
+      throw new Error('A form question already uses the reserved title: ' + field[1]);
+    }
     return item;
   });
   fields.forEach(function (field, index) {
     var item = items[index];
-    if (categories.length) {
+    if (categories.length || field[0] === 'receiptType') {
       if (!item) item = form.addListItem().setTitle(field[1]);
       form.getItemById(item.getId()).asListItem().setChoiceValues(field[2]).setRequired(true);
       config.questions[field[0]] = item.getId();
@@ -153,6 +157,9 @@ function claimConfigureCategories_(form, config, categories) {
     }
   });
   config.categories = categories;
+  // Publish the cutoff only after the receipt question is fully configured.
+  // Interrupted upgrades must not retroactively require an absent answer.
+  if (!config.receiptTypeRequiredAfter) config.receiptTypeRequiredAfter = new Date().toISOString();
   saveClaimConfig_(config);
 }
 function claimCurrencySettings_() {
@@ -405,16 +412,22 @@ function retryPendingClaimSubmissions() {
   var done = new Set(records.filter(function (record) {
     return record.status === 'DONE' || (record.status === 'CANCELLED' && record.cancellation && !record.cancellation.pending);
   }).map(function (record) { return record.id; }));
-  var responses = FormApp.openById(config.formId).getResponses();
+  var responses = [], discoveryError = '';
+  try { responses = FormApp.openById(config.formId).getResponses(); }
+  catch (error) { discoveryError = 'Form response discovery failed; canonical retry can continue, but unregistered responses could not be checked. ' + String(error.message || error); }
   // Repair from canonical records, even if the original Form response was deleted or its questions changed.
   var cancellations = records.filter(function (record) { return record.status === 'CANCELLED' && record.cancellation && record.cancellation.pending; });
-  var cancellationIds = new Set(cancellations.map(function (record) { return record.id; }));
-  responses = responses.filter(function (response) { return !cancellationIds.has(response.getId()); }).concat(cancellations.map(function (record) {
+  var manual = records.filter(function (record) { return record.source && record.source.kind === 'FINANCE_ENTRY' && ['PENDING', 'ERROR'].indexOf(record.status) !== -1; });
+  var canonicalIds = new Set(cancellations.concat(manual).map(function (record) { return record.id; }));
+  responses = responses.filter(function (response) { return !canonicalIds.has(response.getId()); }).concat(cancellations.map(function (record) {
     return { getId: function () { return record.id; }, cancelledClaim: true };
+  }), manual.map(function (record) {
+    return { getId: function () { return record.id; }, financeClaim: true };
   }));
   var cursor = PropertiesService.getScriptProperties().getProperty(CLAIM_RETRY_CURSOR_);
   var pending = claimPendingRetries_(responses, done, cursor);
   var results = pending.map(claimRetryResponse_);
+  if (discoveryError) results.push({ id: 'FORM_SOURCE_DISCOVERY', status: 'ERROR', error: discoveryError });
   console.log(JSON.stringify(results));
   return results;
 }
@@ -435,10 +448,14 @@ function claimRetryResponse_(response) {
         var config = claimConfig_(true);
         if (!config.active) throw new Error('Activate the pipeline first.');
         var record;
-        if (response.cancelledClaim) {
+        if (response.cancelledClaim || response.financeClaim) {
           var store = claimStore_(SpreadsheetApp.openById(config.registerId));
           record = store.records().find(function (item) { return item.id === id; });
-          record = ClaimProcessor.repairCancellation(record, config, store, claimFilePorts_(config, store));
+          if (!record) throw new Error('The canonical claim is missing; ask the maintainer to review it.');
+          if (response.financeClaim) {
+            if (!record.source || record.source.kind !== 'FINANCE_ENTRY') throw new Error('The canonical finance claim source changed; review before retrying.');
+            record = ClaimProcessor.process({ id: id }, config, store, claimFilePorts_(config, store));
+          } else record = ClaimProcessor.repairCancellation(record, config, store, claimFilePorts_(config, store));
         } else record = processClaimResponse_(response, config);
         return { id: id, status: record.status };
       } finally {

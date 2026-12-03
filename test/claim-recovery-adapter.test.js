@@ -90,3 +90,17 @@ test('only rejected raw responses cannot start an empty permanently pending rege
   assert.throws(() => e.context.regenerateClaimantClaims(plan), /Correct the rejected form responses first/);
   assert.deepEqual(e.stats(), { writes: 0, effects: 0, uuids: 0 });
 });
+
+test('canonical finance correction never requires a nonexistent Form response', () => {
+  const e=environment();e.records[0].id='finance:draft-1';e.records[0].source={kind:'FINANCE_ENTRY',reason:'Paper request'};
+  e.context.FormApp.openById=()=>{throw new Error('Form inaccessible');};
+  const preview=e.context.previewClaimCorrection('TEST-000001',{description:'Reviewed finance description'});
+  assert.equal(preview.isNew,false);assert.equal(e.stats().writes,0);
+});
+
+test('regeneration reports unavailable Form discovery explicitly and never treats it as no raw responses', () => {
+  const e=environment();e.records[0].id='finance:draft-1';e.records[0].source={kind:'FINANCE_ENTRY'};
+  e.context.FormApp.openById=()=>{throw new Error('Synthetic form inaccessible');};
+  assert.throws(()=>e.context.previewClaimantRegeneration('a@example.com'),/Form response discovery failed.*no recovery job/i);
+  assert.deepEqual(e.stats(),{writes:0,effects:0,uuids:0});
+});

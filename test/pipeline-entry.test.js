@@ -82,7 +82,7 @@ function submission(config, id, overrides = {}) {
   const values = {
     fullName: 'SAMPLE - DO NOT SUBMIT', paymentDetails: 'SAMPLE ONLY',
     purchaseDate: '2026-10-01', description: 'Printing', amount: '12.50',
-    congregation: 'English', paymentType: 'PayNow', currency: 'SGD', ...overrides
+    congregation: 'English', paymentType: 'PayNow', currency: 'SGD', receiptType: 'E-receipt', ...overrides
   };
   const entries = Object.entries(config.questions).map(([key, questionId]) => ({
     getItem: () => ({ getId: () => questionId }), getResponse: () => values[key]
@@ -114,13 +114,13 @@ test('setup creates one scaffold and reuses saved resources/questions on rerun',
   const env = environment();
   const first = env.context.setupClaimPipeline();
   assert.equal(first.stage, 'ADD_RECEIPT_UPLOAD_THEN_ACTIVATE');
-  assert.equal(env.items.length, 7);
+  assert.equal(env.items.length, 8);
   assert.equal(env.form.getDestinationId(), 'register-id');
   assert.equal(env.calls.filter(call => call[0] === 'destination').length, 1);
   assert.equal(env.form.published, false);
   env.context.setupClaimPipeline();
   for (const effect of ['folder', 'template', 'register', 'form']) assert.equal(env.calls.filter(call => call[0] === effect).length, 1);
-  assert.equal(env.items.length, 7);
+  assert.equal(env.items.length, 8);
   const cfg = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
   assert.equal(cfg.timezone, 'Asia/Singapore');
   assert.equal(cfg.questions.congregation, undefined);
@@ -276,7 +276,7 @@ test('an interrupted first question-ID save recovers the new wording without dup
   assert.throws(() => env.context.setupClaimPipeline(), /interrupted/);
   const original = env.items.find(item => item.title === 'Full name as per NRIC').id;
   env.context.setupClaimPipeline();
-  assert.equal(env.items.length,7);
+  assert.equal(env.items.length,8);
   assert.equal(JSON.parse(env.properties.get('KY_CLAIM_PIPELINE')).questions.fullName,original);
 });
 
@@ -287,7 +287,7 @@ test('unrecorded legacy-title questions are reused rather than duplicated during
   env.context.setupClaimPipeline();
   const config = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
   assert.equal(config.questions.fullName,name.id); assert.equal(config.questions.paymentDetails,payment.id);
-  assert.equal(env.items.length,7);
+  assert.equal(env.items.length,8);
   assert.equal(name.title,'Full name as per NRIC');
   assert.equal(payment.title,'PayNow Number or Bank A/c number');
 });
@@ -366,7 +366,7 @@ test('true enables one required Congregation dropdown using the template options
   const question = env.items.find(item => item.id === config.questions.congregation);
   assert.equal(status.askCongregation, true);
   assert.equal(status.defaultCongregation, null);
-  assert.equal(env.items.length, 8);
+  assert.equal(env.items.length, 9);
   assert.equal(question.type, 'LIST');
   assert.equal(question.required, true);
   assert.deepEqual(question.choices, ['Youth', 'English']);
@@ -390,7 +390,7 @@ test('missing, false, null, and empty properties remove the question and default
     const config = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
     assert.equal(config.questions.congregation, undefined);
     env.context.setupClaimPipeline();
-    assert.equal(env.items.length, 7);
+    assert.equal(env.items.length, 8);
   }
 });
 
@@ -759,6 +759,29 @@ test('pending cancellation repairs and response retries share the fair ten-item 
   assert.equal(second[2].id, 'cancelled');
 });
 
+test('manual canonical failures retry without a raw Form response and preserve the ten-item rotation', () => {
+  const env=environment();env.context.setupClaimPipeline();env.addUpload();env.context.activateClaimPipeline();
+  const manual={id:'finance:manual-1',source:{kind:'FINANCE_ENTRY'},status:'ERROR'};
+  env.store.records=()=>[manual];env.form.responses=Array.from({length:12},(_,i)=>({getId:()=> 'form-'+i}));
+  env.context.processClaimResponse_=()=>{throw new Error('Invalid form requires review');};
+  env.context.claimFilePorts_=()=>({});let attempted=0;
+  env.context.ClaimProcessor={process(input,config,store){assert.equal(input.id,manual.id);assert.equal(store,env.store);attempted++;return {...manual,status:'DONE'};}};
+  assert.equal(env.context.retryPendingClaimSubmissions().length,10);
+  const second=env.context.retryPendingClaimSubmissions();assert.equal(second.length,10);
+  assert.equal(attempted,1);assert.equal(second[2].id,manual.id);assert.equal(second[2].status,'DONE');
+});
+
+test('unavailable Form discovery still retries manual canonical claims and reports the discovery gap', () => {
+  const env=environment();env.context.setupClaimPipeline();env.addUpload();env.context.activateClaimPipeline();
+  const manual={id:'finance:manual-1',source:{kind:'FINANCE_ENTRY'},status:'PENDING'};
+  env.store.records=()=>[manual];env.form.getResponses=()=>{throw new Error('Synthetic form inaccessible');};
+  env.context.claimFilePorts_=()=>({});
+  env.context.ClaimProcessor={process:()=>({...manual,status:'DONE'})};
+  const result=env.context.retryPendingClaimSubmissions();
+  assert.equal(result[0].id,manual.id);assert.equal(result[0].status,'DONE');
+  assert.ok(result.some(item=>item.id==='FORM_SOURCE_DISCOVERY'&&item.status==='ERROR'&&/unregistered responses/.test(item.error)));
+});
+
 test('cancel entry point resolves only this event under the lock without requesting operator identity', () => {
   assert.ok(!JSON.parse(fs.readFileSync('src/appsscript.json', 'utf8')).oauthScopes.includes('https://www.googleapis.com/auth/userinfo.email'));
   const env = environment(); env.context.setupClaimPipeline();
@@ -794,6 +817,76 @@ test('event-specific category and receipt-type dropdowns are required, reused an
   assert.equal(after.questions.category, before.questions.category); assert.equal(after.questions.receiptType, before.questions.receiptType);
   assert.equal(env.items.filter(item => item.title === 'Expense category').length, 1);
   assert.equal(pipeline.records.size, 1);
+});
+
+test('receipt origin is required without categories and retains custom question wording on prepare', () => {
+  const env = environment(); env.context.setupClaimPipeline(); env.addUpload(); env.context.activateClaimPipeline();
+  const config = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
+  const receipt = env.items.find(item => item.id === config.questions.receiptType);
+  assert.ok(receipt); assert.equal(receipt.required, true);
+  assert.deepEqual(Array.from(receipt.choices), ['Hardcopy', 'E-receipt']);
+  assert.equal(config.questions.category, undefined);
+  receipt.title = 'Original receipt kind'; receipt.help = 'Custom finance instructions';
+  const pipeline = connectProcessor(env);
+  const claim = env.context.onClaimFormSubmit({ source: env.form, response: submission(config, 'origin-only', { receiptType: 'Hardcopy' }) });
+  assert.equal(claim.payload.receiptType, 'Hardcopy'); assert.equal(claim.payload.category, undefined);
+  env.context.setupClaimPipeline();
+  const after = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
+  assert.equal(after.questions.receiptType, receipt.id); assert.equal(after.receiptTypeRequiredAfter, config.receiptTypeRequiredAfter);
+  assert.equal(receipt.title, 'Original receipt kind'); assert.equal(receipt.help, 'Custom finance instructions');
+  assert.equal(pipeline.records.size, 1);
+});
+
+test('active legacy no-category forms gain receipt origin without rejecting earlier unanswered responses', () => {
+  const env = environment(); env.context.setupClaimPipeline(); env.addUpload(); env.context.activateClaimPipeline();
+  const legacy = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
+  env.items.splice(0, env.items.length, ...env.items.filter(item => item.id !== legacy.questions.receiptType));
+  delete legacy.questions.receiptType; delete legacy.receiptTypeRequiredAfter; env.context.saveClaimConfig_(legacy);
+  const oldResponse = submission(legacy, 'old-origin', { receiptType: undefined });
+  env.form.responses = [oldResponse]; env.setNow('2026-11-13T00:00:00Z');
+  env.context.setupClaimPipeline();
+  const upgraded = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
+  assert.ok(upgraded.questions.receiptType); assert.equal(upgraded.receiptTypeRequiredAfter, '2026-11-13T00:00:00.000Z');
+  const pipeline = connectProcessor(env);
+  const old = env.context.onClaimFormSubmit({ source: env.form, response: oldResponse });
+  assert.equal(old.payload.receiptType, undefined);
+  assert.throws(() => env.context.onClaimFormSubmit({ source: env.form, response: submission(upgraded, 'new-origin', {
+    submittedAt: '2026-11-13T01:00:00Z', receiptType: undefined
+  }) }), /receipt type/);
+  assert.equal(pipeline.records.size, 1);
+});
+
+test('interrupted receipt-origin upgrades leave earlier responses valid and recover the question ID', () => {
+  const env = environment(); env.context.setupClaimPipeline(); env.addUpload(); env.context.activateClaimPipeline();
+  const legacy = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
+  env.items.splice(0, env.items.length, ...env.items.filter(item => item.id !== legacy.questions.receiptType));
+  delete legacy.questions.receiptType; delete legacy.receiptTypeRequiredAfter; env.context.saveClaimConfig_(legacy);
+  const originalAdd = env.form.addListItem;
+  env.form.addListItem = () => {
+    const item = originalAdd(); const set = item.setRequired;
+    item.setRequired = function (value) { if (this.title === 'Receipt type') throw new Error('Origin upgrade interrupted'); return set.call(this, value); };
+    return item;
+  };
+  env.setNow('2026-11-13T00:00:00Z');
+  assert.throws(() => env.context.setupClaimPipeline(), /Origin upgrade interrupted/);
+  const partial = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
+  assert.equal(partial.receiptTypeRequiredAfter, undefined);
+  const unanswered = submission(partial, 'during-origin-upgrade', { submittedAt: '2026-11-13T01:00:00Z', receiptType: undefined });
+  assert.equal(env.context.ClaimCore.normalize(env.context.claimInput_(unanswered, partial), partial).payload.receiptType, undefined);
+  const receipt = env.items.find(item => item.title === 'Receipt type'); receipt.setRequired = function (value) { this.required = value; return this; };
+  env.setNow('2026-11-14T00:00:00Z'); env.context.setupClaimPipeline();
+  const ready = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
+  assert.equal(ready.questions.receiptType, receipt.id); assert.equal(ready.receiptTypeRequiredAfter, '2026-11-14T00:00:00.000Z');
+  assert.equal(env.items.filter(item => item.title === 'Receipt type').length, 1);
+  assert.equal(env.context.ClaimCore.normalize(env.context.claimInput_(unanswered, ready), ready).payload.receiptType, undefined);
+});
+
+test('deleted tracked receipt-origin questions block preparation instead of changing identity', () => {
+  const env = environment(); env.context.setupClaimPipeline();
+  const config = JSON.parse(env.properties.get('KY_CLAIM_PIPELINE'));
+  env.items.splice(0, env.items.length, ...env.items.filter(item => item.id !== config.questions.receiptType));
+  assert.throws(() => env.context.setupClaimPipeline(), /receipt-type question was deleted/);
+  assert.equal(env.items.some(item => item.title === 'Receipt type'), false);
 });
 
 test('invalid categories stop before resources and invalid answers stop before reserving a receipt', () => {

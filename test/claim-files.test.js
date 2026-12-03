@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const crypto = require('node:crypto');
 const voucher = require('../src/VoucherCore.js');
 const claims = require('../src/ClaimCore.js');
 const { fixture, spreadsheetService } = require('./helpers/sheets-fake.js');
@@ -21,6 +22,7 @@ function environment() {
     const value = { id, name, description: '', children: [], getId: () => id,
       getDescription() { return this.description; }, setDescription(text) { this.description = text; return this; },
       getFoldersByName(text) { const found = this.children.filter(item => item.name === text); return { hasNext: () => found.length > 0, next: () => found.shift() }; },
+      getFilesByName(text) { const found = [...files.values()].filter(item => item.name === text && item.folder === id); return { hasNext: () => found.length > 0, next: () => found.shift() }; },
       createFolder(text) { const child = folder('folder-' + folders.size, text); this.children.push(child); return child; }
     };
     folders.set(id, value); return value;
@@ -84,7 +86,8 @@ function environment() {
   const context = vm.createContext({
     VoucherCore: voucher, ClaimCore: claims, SpreadsheetApp: service,
     DriveApp: { getFolderById: id => folders.get(id), getFileById: id => files.get(id) },
-    Utilities: { getUuid: () => 'token' + ++token }
+    Utilities: { getUuid: () => 'token' + ++token, DigestAlgorithm: { SHA_256: 'sha256' },
+      computeDigest: (_, bytes) => [...crypto.createHash('sha256').update(Buffer.from(bytes)).digest()] }
   });
   vm.runInContext(fs.readFileSync('src/Voucher.gs', 'utf8'), context);
   const render = context.VoucherRenderer.render;
@@ -332,6 +335,8 @@ test('cancelling a render-blocking long description lets the remaining claims re
 function recoveryReceipt(env, id, content = 'sample bytes') {
   const source = { id, name: 'sample.png', folder: 'original-folder', content,
     getId() { return this.id; }, getUrl() { return 'receipt/' + this.id; }, getName() { return this.name; }, getMimeType: () => 'image/png',
+    getSize() { return Buffer.byteLength(this.content); }, getBlob() { return { getBytes: () => [...Buffer.from(this.content)] }; },
+    isTrashed() { return !!this.trashed; }, setTrashed(value) { this.trashed=value;return this; },
     setName(name) { this.name = name; return this; }, moveTo(folder) { this.folder = folder.getId(); return this; },
     makeCopy(name, folder) {
       const copy = recoveryReceipt(env, 'copied-' + env.files.size, this.content);
@@ -395,4 +400,67 @@ test('regeneration handles missing People/Weeks metadata and all-cancelled week 
   assert.equal(meta.rendered.claimCount, 0);
   assert.equal(meta.rendered.totalCents, 0);
   assert.match(env.books.get(meta.fileId).getSheetByName('Voucher').getRange('A1').getValue(), /NO ACTIVE CLAIMS/);
+});
+
+test('finance receipt filing copies into the owned folder and preserves unrelated original', () => {
+  const env = environment(); const record = recoveryRecord();
+  record.id = 'finance:draft-1'; record.source = { kind: 'FINANCE_ENTRY', draftId:'draft-1', originalFileId:'receipt-r1' };
+  const original = recoveryReceipt(env,'receipt-r1'); let saved;
+  env.store.saveRecord = value => { saved = clone(value); };
+  const person = env.ports.ensurePerson(record);
+  const url = env.ports.fileReceipt(record,person);
+  assert.equal(original.name,'sample.png'); assert.equal(original.folder,'original-folder');
+  assert.notEqual(record.receiptCopyId,original.id); assert.equal(saved.receiptCopyId,record.receiptCopyId);
+  const copy=env.files.get(record.receiptCopyId); assert.equal(copy.name,'1.png'); assert.equal(copy.folder,person.receiptFolderId);
+  assert.equal(url,copy.getUrl()); const count=env.files.size;
+  assert.equal(env.ports.fileReceipt(record,person),url); assert.equal(env.files.size,count);
+});
+
+test('finance copy lost acknowledgement recovers the unique temporary copy without duplicating bytes', () => {
+  const env=environment(); const record=recoveryRecord(); record.id='finance:draft-lost';
+  record.source={kind:'FINANCE_ENTRY',draftId:'draft-lost',originalFileId:'receipt-r1'};
+  const original=recoveryReceipt(env,'receipt-r1'), make=original.makeCopy; let fail=true;
+  original.makeCopy=function(name,folder) { const copy=make.call(this,name,folder); if(fail){fail=false;throw new Error('Lost copy acknowledgement');} return copy; };
+  env.store.saveRecord=()=>{}; const person=env.ports.ensurePerson(record);
+  assert.throws(()=>env.ports.fileReceipt(record,person),/Lost copy acknowledgement/);
+  assert.equal(record.receiptCopyId,undefined); const count=env.files.size;
+  env.ports.fileReceipt(record,person); assert.equal(env.files.size,count);
+  assert.equal(original.name,'sample.png'); assert.equal(original.folder,'original-folder');
+});
+
+test('regenerated finance records retain provenance and previously filed receipt identity for duplicate checks', () => {
+  const env=environment();const record=recoveryRecord();record.id='finance:draft-1';
+  record.source={kind:'FINANCE_ENTRY',draftId:'draft-1',reason:'Paper request',identityVerification:'FINANCE_ENTERED'};
+  record.receiptCopyId='prior-copy';recoveryReceipt(env,'prior-copy');
+  const source=clone(record.source),job=regenerationJob(env,[record]);
+  env.ports.regeneratePerson(job,()=>{});
+  assert.deepEqual(env.records[0].source,source); assert.deepEqual(Array.from(env.records[0].receiptCopyHistory),['prior-copy']);
+});
+
+function confirmedFinanceRecord(record,original) {
+  record.id='finance:confirmed-draft';record.source={kind:'FINANCE_ENTRY',draftId:'confirmed-draft',originalFileId:original.id,
+    receiptSha256:crypto.createHash('sha256').update(original.content).digest('hex'),receiptSize:Buffer.byteLength(original.content),receiptMimeType:'image/png'};
+  return record;
+}
+test('finance copy rejects changed confirmed source before creating bytes and restored source safely retries', () => {
+  const env=environment(),original=recoveryReceipt(env,'receipt-r1'),record=confirmedFinanceRecord(recoveryRecord(),original);
+  env.store.saveRecord=()=>{};const person=env.ports.ensurePerson(record),count=env.files.size;original.content='changed bytes';
+  assert.throws(()=>env.ports.fileReceipt(record,person),/confirmed receipt/);assert.equal(env.files.size,count);assert.equal(record.receiptCopyId,undefined);
+  original.content='sample bytes';env.ports.fileReceipt(record,person);assert.ok(record.receiptCopyId);assert.equal(original.name,'sample.png');
+});
+test('finance filing verifies recovered temporary copies and a mutation occurring during makeCopy', () => {
+  const env=environment(),original=recoveryReceipt(env,'receipt-r1'),record=confirmedFinanceRecord(recoveryRecord(),original);
+  env.store.saveRecord=()=>{};const person=env.ports.ensurePerson(record),make=original.makeCopy;let corrupt=true;
+  original.makeCopy=function(name,folder){const result=make.call(this,name,folder);if(corrupt){corrupt=false;result.content='altered during copy';}return result;};
+  assert.throws(()=>env.ports.fileReceipt(record,person),/confirmed receipt/);assert.equal(record.receiptCopyId,undefined);
+  env.ports.fileReceipt(record,person);assert.equal(env.files.get(record.receiptCopyId).content,'sample bytes');
+  const filed=env.files.get(record.receiptCopyId);filed.content='later tampering';
+  assert.throws(()=>env.ports.fileReceipt(record,person),/confirmed receipt/);
+});
+
+test('a changed source size is rejected before loading unexpectedly large receipt bytes', () => {
+  const env=environment(),original=recoveryReceipt(env,'receipt-r1'),record=confirmedFinanceRecord(recoveryRecord(),original);
+  const person=env.ports.ensurePerson(record);original.getSize=()=>100*1024*1024;
+  original.getBlob=()=>assert.fail('Changed-size source bytes must not be loaded');
+  assert.throws(()=>env.ports.fileReceipt(record,person),/confirmed receipt/);
 });

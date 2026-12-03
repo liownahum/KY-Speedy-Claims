@@ -2,15 +2,15 @@
 
 KY Speedy Claims helps an event's finance IC collect receipt submissions, organise them in Google Drive, and prepare each claimant's weekly claim document using the finance department's standard template.
 
-**Status:** Source preview **0.3.0-preview.2** adds an explicit optional currency setup step. The earlier preview.1 passed a private single-account Google run covering normal payment/currency, corrections, cancellation, folder regeneration, retained manual PDFs, short-PDF signature layout and schedule configuration. The new dialog has local tests and still needs Google installation/acceptance. Public rollout remains open; see the [validation record](docs/live-validation.md) for exact build and scenario attribution.
+**Status:** Source preview **0.4.0-preview.1** adds finance entry for another claimant and numbered A4 receipt print packs. The main flow completed in an authorised private synthetic Google copy: Form/finance entry, same-name claimant separation, currency snapshots, ordinary retry, a user-reviewed seven-page receipt pack, and recovery of the same saved PDF/index after reload. Cleanup was confirmed. The full native matrix remains incomplete; independent accounts, additional failure/limit cases and physical printing remain open. The distribution template and official voucher master are unchanged. Publishing this source does not update Google installations or approve public rollout. See the [validation record](docs/live-validation.md) for exact build, user-review attribution and remaining checks.
 
-Event setup now includes **KY Claims → Set up currency (optional)** before Prepare. Choose SGD only, or enter one alternate currency code such as IDR and a proposed finance-set rate in SGD per unit. Review the draft, then Prepare to apply it. This new menu step needs installation and native acceptance; the 1 December preview.1 results cover its earlier underlying currency/conversion path.
+Event setup now includes **KY Claims → Set up currency (optional)** before Prepare. Choose SGD only, or enter one alternate currency code such as IDR and a proposed finance-set rate in SGD per unit. Review the draft, then Prepare to apply it. The current program is installed only in the separate private test copy. The optional currency dialog still needs its full native choice/cancellation/draft checks; observed underlying conversion does not complete those cases.
 
 ## Intended experience
 
 A [guided Setup Workbook preview](docs/setup-workbook.md) now implements this setup/menu interface. Its copied-workbook workflow passed native testing under one account; an independent finance IC's installation remains to be tested. A maintainer installs its bound script once in a blank template; finance ICs then use their own copies. Follow the [User Guide](docs/UserGuide.md) for the workbook workflow, or the [standalone test guide](docs/form-pipeline-test.md) for an existing script-based installation.
 
-The **KY Categories** tab accepts each event's category names and letters. Prepare uses this list for required Expense category and Receipt type dropdowns and retains their values with each claim. Initial category-enabled submissions were exercised in the preview.1 single-account run; adding categories after submissions still needs its own native check. Connecting an existing finance tracker and assigning its category serials remain separate work.
+The **KY Categories** tab accepts each event's category names and letters. Prepare uses this list for the optional Expense category dropdown. New submissions require Receipt type even without categories; legacy unanswered receipts remain unknown until reviewed. Initial category-enabled submissions were exercised in the preview.1 single-account run; adding categories after submissions still needs its own native check. Connecting an existing finance tracker and assigning its category serials remain separate work.
 
 For an event already using categories, finance can [add a category after claims have been submitted](docs/UserGuide.md#update-the-expense-categories): append a new name/unused letter in KY Categories and run Prepare event / apply settings. Existing mappings and saved claims stay intact. Do not add options only in the form editor; enabling categories for an already-used event that had none requires migration review.
 
@@ -28,7 +28,7 @@ Each event operates independently under its finance IC's Google account. Receipt
 
 ## Project documentation
 
-**Before rollout:** follow the [37-case manual acceptance suite](docs/RolloutTestPlan.md) and keep a private copy of the [test results checklist](docs/RolloutTestResults.md). It includes exact sample totals, the reported signature clipping, corrections/recovery, previous weeks and real Sunday scheduling. The checklist starts NOT RUN; publishing this repository does not complete acceptance or update a Google installation.
+**Before rollout:** follow the [manual acceptance suite (37 existing + 12 new cases)](docs/RolloutTestPlan.md) and keep a private copy of the [test results checklist](docs/RolloutTestResults.md). It includes exact sample totals, the reported signature clipping, corrections/recovery, previous weeks and real Sunday scheduling. The original checklist remains a reusable record; its finance/receipt extension records the partial private run and unfinished checks. Publishing this repository does not complete acceptance or update a Google installation.
 
 Start with the guide for your role:
 
@@ -44,6 +44,8 @@ Start with the guide for your role:
 | [Rollout Test Results](docs/RolloutTestResults.md) | Private run record, expected totals, evidence, defects and release decision. |
 
 The [setup-workbook guide](docs/setup-workbook.md) is the installer bundle's entry point. Supporting references are [requirements](docs/requirements.md), [decisions](docs/decisions.md), [roadmap](docs/roadmap.md), [voucher template](docs/voucher-template.md), [prototype](docs/prototype.md), [voucher-only live test](docs/manual-test.md), [form/recovery/schedule acceptance](docs/form-pipeline-test.md), [observed native validation](docs/live-validation.md) and [iterations](docs/iterations.md).
+
+Finance can use **Add claim for someone** and **Prepare receipt print pack** in the restricted controller. See the [finance entry and receipt printing guide](docs/FinanceEntryAndReceipts.md) for the workflow, limits and current native-validation scope. The [original implementation plan](docs/FinanceEntryAndReceiptPrintingPlan.md) retains its planning history; the agreed policies and physical attachment spaces supersede its automatic-fit proposal.
 
 ## Current milestone
 
@@ -65,11 +67,11 @@ npm run bundle
 
 `src/` is the Apps Script project. `test/` exercises vouchers, pipeline setup/activation, register persistence, submission grouping/numbering, file routing, and retry behaviour using in-memory Google service substitutes. These tests do not establish native Google layout fidelity, authorisation, trigger delivery, or file-upload behaviour.
 
-The bundle command prepares a single Code.gs, appsscript.json, and quick-start guide under local/live-test. The bundled manifest uses Drive API v2; the importer supports either v2 or v3. Updating GitHub does not replace code already pasted into a Google project.
+The bundle command prepares a single Code.gs, appsscript.json, and quick-start guide under local/live-test. Code.gs embeds the finance HTML and pinned MIT pdf-lib browser runtime; no CDN or separate HTML installation is required. Google requires `script.container.ui` for this dialog; the user explicitly approved that single additional scope on 3 December 2026. Existing installations must replace both Code.gs and appsscript.json, then complete Google’s permission review. Preserve the bundled vendor licences. The bundled manifest uses Drive API v2; the importer supports either v2 or v3. Updating GitHub does not replace code already pasted into a Google project.
 
 For the new submission test, use `npm run bundle -- /absolute/path/to/form-test --pipeline` to include the form-testing guide. Replace both the script and manifest; the pipeline requires Forms and trigger-management permissions too.
 
-Use `npm run bundle -- --installer` for the setup-workbook bundle and its maintainer guide. It creates ignored `local/setup-workbook/`; no web-app deployment is required. Cancellation keeps the existing permissions and records the reason and time without collecting the operator's identity. Existing installations with the matching manifest need only replace Code.gs.
+Use `npm run bundle -- --installer` for the setup-workbook bundle and its maintainer guide. It creates ignored `local/setup-workbook/`; no web-app deployment is required. Cancellation keeps the existing permissions and records the reason and time without collecting the operator's identity. Existing installations need the matching manifest as well as Code.gs. The manifest now contains six approved scopes, including the dialog permission; operator identity remains uncollected. Installation and testing have begun only in a separate private synthetic copy, leaving the distribution template and existing event installations unchanged.
 
 The form defaults Congregation to Youth without asking the claimant. Set Script Property `PIPELINE_ASK_CONGREGATION` to `true` and rerun `setupClaimPipeline` to show the dropdown; remove the property or set it to `false` and rerun setup to return to Youth automatically. This setting can also be applied to an active form. See the [form guide](docs/form-pipeline-test.md#changing-the-congregation-setting).
 

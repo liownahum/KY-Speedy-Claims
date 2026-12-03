@@ -1,6 +1,10 @@
 # Quick start for a finance IC
 
-Use this checklist with the [Finance User Guide](UserGuide.md), which is the main reference. The 0.3.0-preview.2 features require the matching reviewed program in your copy; updating a guide or blank template does not update an existing event.
+Use this checklist with the [Finance User Guide](UserGuide.md), which is the main reference. The 0.4.0-preview.1 features require the matching reviewed program in your copy; updating a guide or blank template does not update an existing event.
+
+## Finance entry and receipt packs
+
+After installing the matching build, use **KY Claims → Add claim for someone** for a real claimant email and the current Singapore entry week. One digital receipt is required. Use **Prepare receipt print pack** to choose one recorded week, review receipt handling and preview every page. Original A4 pages stay at 100%; photos use an adjustable 80 mm width. Physical originals use shared 80 × 120 mm attachment spaces and their backup images are excluded. Follow the [full instructions and limits](FinanceEntryAndReceipts.md). These new actions still need native Google acceptance.
 
 ## Before you copy
 

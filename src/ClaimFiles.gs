@@ -51,9 +51,55 @@ function claimFilePorts_(config, store) {
     DriveApp.getFileById(book.getId()).moveTo(DriveApp.getFolderById(person.folderId));
     return week;
   }
+  function verifyFinanceReceipt(record, file) {
+    var saved = record.source;
+    if (!saved || saved.kind !== 'FINANCE_ENTRY' || !saved.receiptSha256) return;
+    if (!file || (file.isTrashed && file.isTrashed())) throw new Error(record.reference + ': confirmed receipt is missing or in the trash. Restore it before retrying.');
+    if (file.getMimeType() !== saved.receiptMimeType || Number(file.getSize()) !== saved.receiptSize) {
+      throw new Error(record.reference + ': file differs from the confirmed receipt. Restore the confirmed receipt bytes and retry this existing claim.');
+    }
+    var bytes = file.getBlob().getBytes();
+    var digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes).map(function (byte) {
+      return ('0' + ((byte + 256) % 256).toString(16)).slice(-2);
+    }).join('');
+    if (bytes.length !== saved.receiptSize || digest !== saved.receiptSha256) {
+      throw new Error(record.reference + ': file differs from the confirmed receipt. Restore the confirmed receipt bytes and retry this existing claim.');
+    }
+  }
+  function verifiedTemporaryCopy(record, copy) {
+    try { verifyFinanceReceipt(record, copy); }
+    catch (error) {
+      // Only an uncommitted operation-owned temporary copy is discarded. The
+      // selected original and every committed filed copy remain untouched.
+      try { copy.setTrashed(true); } catch (_) { /* Retain the error if cleanup fails. */ }
+      throw error;
+    }
+    return copy;
+  }
   function fileReceipt(record, person) {
+    if (record.source && record.source.kind === 'FINANCE_ENTRY' && !record.receiptCopyId) {
+      var destination = DriveApp.getFolderById(person.receiptFolderId);
+      // The operation-specific name exists at creation time, so a lost makeCopy
+      // acknowledgement can be recovered without changing the selected source.
+      var temporaryName = '__KY_FINANCE_RECEIPT_' + config.eventId + '_' + record.source.draftId;
+      var matches = destination.getFilesByName(temporaryName), copies = [];
+      while (matches.hasNext()) {
+        var candidate = matches.next();
+        if (candidate.getId() !== record.payload.receiptFileId && !(candidate.isTrashed && candidate.isTrashed())) copies.push(candidate);
+      }
+      if (copies.length > 1) throw new Error('Duplicate finance receipt copies need maintainer review.');
+      var source = copies.length ? null : DriveApp.getFileById(record.payload.receiptFileId);
+      if (source && source.isTrashed && source.isTrashed()) throw new Error('The selected finance receipt is in the trash. Restore it and retry.');
+      if (source) verifyFinanceReceipt(record, source);
+      var owned = verifiedTemporaryCopy(record, copies[0] || source.makeCopy(temporaryName, destination));
+      record.receiptCopyId = owned.getId();
+      // Persist ownership before renaming the recoverable temporary file.
+      store.saveRecord(record);
+    }
     var file = DriveApp.getFileById(record.receiptCopyId || record.payload.receiptFileId);
-    var name = ClaimCore.receiptFilename(record.receiptNumber, file.getName(), file.getMimeType());
+    verifyFinanceReceipt(record, file);
+    var originalName = record.source && record.source.kind === 'FINANCE_ENTRY' && record.source.originalName;
+    var name = ClaimCore.receiptFilename(record.receiptNumber, originalName || file.getName(), file.getMimeType());
     file.setName(name);
     file.moveTo(DriveApp.getFolderById(person.receiptFolderId));
     return file.getUrl();
@@ -167,12 +213,15 @@ function claimFilePorts_(config, store) {
           try {
             source = DriveApp.getFileById(record.receiptCopyId || record.payload.receiptFileId);
             if (!source || (source.isTrashed && source.isTrashed())) throw new Error('Filed receipt unavailable.');
+            verifyFinanceReceipt(record, source);
           } catch (missingFiled) {
             source = DriveApp.getFileById(record.payload.receiptFileId);
           }
           if (!source || (source.isTrashed && source.isTrashed())) throw new Error('Receipt is deleted or unavailable.');
+          verifyFinanceReceipt(record, source);
           var name = ClaimCore.receiptFilename(record.receiptNumber, source.getName(), source.getMimeType());
           var copied = source.makeCopy(name, DriveApp.getFolderById(job.targetPerson.receiptFolderId));
+          verifiedTemporaryCopy(record, copied);
           job.receiptCopies[record.id] = { id: copied.getId(), url: copied.getUrl() };
           saveJob();
         } catch (error) {
@@ -207,6 +256,9 @@ function claimFilePorts_(config, store) {
     store.saveMeta('People', job.personKey, job.targetPerson);
     job.records.forEach(function (record) {
       var week = job.weekTargets[ClaimCore.weekKey(record)];
+      if (record.receiptCopyId && record.receiptCopyId !== job.receiptCopies[record.id].id) {
+        record.receiptCopyHistory = Array.from(new Set((record.receiptCopyHistory || []).concat(record.receiptCopyId)));
+      }
       record.receiptCopyId = job.receiptCopies[record.id].id;
       record.receiptUrl = job.receiptCopies[record.id].url;
       record.weeklyFileId = week.fileId;

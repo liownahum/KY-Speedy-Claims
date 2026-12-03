@@ -128,6 +128,20 @@ test('unrelated description correction preserves historical currency/payment sna
   assert.equal(plan.affected[0].after.amountCents, 1250);
   assert.equal(plan.affected[0].after.currency, 'MYR');
 });
+test('receipt-origin upgrade preserves legacy unknowns during corrections and permits explicit classification', () => {
+  const legacy = record();
+  const upgraded = { ...config, receiptTypeRequiredAfter: '2026-12-03T00:00:00Z' };
+  const unrelated = recovery.preview([legacy], '1', { description: 'Reviewed legacy description' }, upgraded);
+  assert.equal(unrelated.affected[0].after.receiptType, undefined);
+  for (const receiptType of ['Hardcopy', 'E-receipt']) {
+    const classified = recovery.preview([legacy], '1', { receiptType }, upgraded);
+    assert.equal(classified.affected[0].after.receiptType, receiptType);
+    assert.equal(classified.affected[0].after.amountCents, legacy.payload.amountCents);
+  }
+  assert.throws(() => recovery.preview([legacy], '1', { receiptType: 'Photo' }, upgraded), /receipt type/);
+  const current = record('r2', '2026-12-04'); current.payload.receiptType = 'E-receipt';
+  assert.throws(() => recovery.preview([current], '2', { receiptType: '' }, upgraded), /receipt type/);
+});
 test('regeneration identifies all weeks and unrecorded forms without resurrecting cancelled claims', () => {
   const cancelled = record('r2'); cancelled.status = 'CANCELLED'; cancelled.cancellation = { reason: 'Duplicate', pending: false };
   const e = env([record(), cancelled, record('r3', '2026-11-19')]);

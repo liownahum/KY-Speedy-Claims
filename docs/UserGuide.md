@@ -17,7 +17,7 @@ This is the main finance reference. Use the [Quick Start](QuickStart.md) for onb
 
 In this guide, **KY Claims → Prepare…** means open the top menu, then choose that action. If the menu is missing, see [troubleshooting](#troubleshooting). A spare blank Sheet1 tab is not used for setup.
 
-**Version 0.3.0-preview.2 is a source preview.** It adds the optional currency setup dialog, which needs Google installation and acceptance. A private single-account preview.1 run checked normal payment/currency, corrections, cancellation, regeneration, retained PDFs, short-PDF signatures and timer configuration. That evidence applies to its [recorded build and scenarios](live-validation.md#browser-assisted-operations-acceptance--1-december-2026). Use a separate synthetic event before real collection and include an independent finance IC in acceptance.
+**Version 0.4.0-preview.1 is a source preview.** Its main finance-entry and receipt-pack flow passed a private synthetic Google run, including user review of seven PDF pages, saving the PDF/index and recovering the same output after reload. The full acceptance matrix remains incomplete. Existing installations must install the matching code and manifest; publishing source does not update them. The earlier private single-account 0.3.0-preview.1 run checked normal payment/currency, corrections, cancellation, regeneration, retained PDFs, short-PDF signatures and timer configuration. Keep each result tied to its [recorded build and scenarios](live-validation.md). Use a separate synthetic event before real collection and include an independent finance IC in acceptance.
 
 ## Find what you need
 
@@ -198,7 +198,7 @@ Open your setup spreadsheet and choose **KY Claims → Refresh status**. KY Setu
 
 Use each claim's receipt link to open the filed receipt, or its weekly spreadsheet link to open that person's voucher. You can also open **Claims folder** from KY Setup and find the person's folder. It contains their **Receipts** folder, weekly spreadsheets and exported PDFs.
 
-For events using categories, the register also shows **Expense category**, **Category letter** and **Receipt type**. These record the claimant's choices. They do not change the voucher's existing receipt numbering.
+The register also shows **Expense category**, **Category letter** and **Receipt type**. Receipt type is independent of categories in the current build; older unanswered records remain unknown. These fields record the claimant's choices. They do not change the voucher's existing receipt numbering.
 
 If a response is missing from Claims, it may have been received but rejected before a claim record was created. Check the form's **Responses** tab and ask your technical helper to investigate. The counts in KY Setup cannot show responses that have no claim record yet.
 
@@ -219,6 +219,12 @@ The voucher's Date currently shows the Monday of that week. Finance still needs 
 ### Keep the records intact
 
 Use the generated vouchers for review. Edits you make directly to a voucher can be replaced when the next claim arrives. Do not delete or change claim records, numbered receipts, hidden information or system-created tabs to fix an error. Use **Review / correct a claim** for an approved information correction, or **Cancel claim** when it should be excluded. See the [Recovery Guide](RecoveryGuide.md). Editing Form Responses cells does not update the processing source or its saved claim.
+
+## Add a claim for another person and prepare receipt packs
+
+Use **KY Claims → Add claim for someone** in the restricted finance controller. Enter the claimant’s real email, claim and payment information, one accessible Drive receipt and an entry reason. Review the server preview and confirm. This records a **Finance entry**, not a Google-verified respondent submission. It uses the current Singapore week and shares the event receipt sequence with Form submissions.
+
+Use **Prepare receipt print pack** for one recorded week. Review/classify receipt origin and record whether the physical original is held. Original-held Hardcopy records produce numbered attachment spaces, with no backup image; missing/unknown originals need an explicit labelled-backup decision. Original A4 PDFs print at 100% using a reviewed blank margin for numbering. Photos print side by side at an adjustable 80 mm width; physical spaces are 80 × 120 mm. Open every preview page before saving. Earlier packs and their digital indexes remain available as **Included in pack**, which does not confirm printing. See [finance entry and receipt printing](FinanceEntryAndReceipts.md) for exact actions, recovery and limitations.
 
 ## Cancel a claim and submit a replacement
 
@@ -282,7 +288,7 @@ Use retry after the cause of a processing problem has been fixed. It asks the sy
 3. Read the results in **KY Results**.
 4. Choose **Refresh status**, then check the affected Claims rows again. A successful claim should show **DONE**.
 
-One run attempts up to ten incomplete responses or pending cancellation updates. If more remain, run it again. Completed and fully cancelled responses are skipped. A pending cancellation is repaired from its saved record and stays CANCELLED; an existing claim keeps its assigned receipt number.
+One run attempts up to ten incomplete responses, canonical finance entries or pending cancellation updates. A separate Form-discovery error can also appear if the configured Form cannot be read. If more remain, run it again. Completed and fully cancelled responses are skipped. A pending cancellation is repaired from its saved record and stays CANCELLED; an existing claim keeps its assigned receipt number.
 
 Retrying will not correct a wrong amount or settle conflicting name/payment details. Review the entries with the claimant and use **Review / correct a claim**. Use cancellation when the claim should be excluded. For interrupted corrections/folder reconstruction, choose **Retry interrupted recovery**, rather than repeatedly starting a new operation. See the [Recovery Guide](RecoveryGuide.md).
 

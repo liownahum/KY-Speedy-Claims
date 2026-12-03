@@ -12,9 +12,13 @@ var ClaimProcessor = (function () {
       if (pendingPerson && pendingPerson.pending) throw new Error('This claimant has pending regeneration. Retry recovery before processing new submissions.');
       var pendingWeek = store.getMeta && store.getMeta('Weeks', ClaimCore.weekKey(normalized));
       if (pendingWeek && pendingWeek.recoveryPending) throw new Error('This claimant/week has pending recovery. Retry recovery before processing new submissions.');
-      if (records.some(function (item) { return item.payload.receiptFileId === normalized.payload.receiptFileId; })) {
+      if (records.some(function (item) {
+        var fileId = normalized.payload.receiptFileId;
+        return item.payload.receiptFileId === fileId || item.receiptCopyId === fileId || (item.receiptCopyHistory || []).indexOf(fileId) !== -1;
+      })) {
         throw new Error('This uploaded receipt file is already linked to a different submission.');
       }
+      if (input.source && input.source.kind === 'FINANCE_ENTRY') normalized.source = JSON.parse(JSON.stringify(input.source));
       record = Object.assign(normalized, {
         receiptNumber: ClaimCore.nextReceipt(records), status: 'PENDING', receiptsReady: false, error: ''
       });

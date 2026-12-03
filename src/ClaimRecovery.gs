@@ -1,6 +1,10 @@
 /** Finance-owned reviewed recovery. Never edits raw Forms responses or adds scopes. */
 function claimRecoverySources_(config) {
-  return FormApp.openById(config.formId).getResponses().map(function (response) { return claimInput_(response, config); });
+  try {
+    return FormApp.openById(config.formId).getResponses().map(function (response) { return claimInput_(response, config); });
+  } catch (error) {
+    throw new Error('Form response discovery failed. Unregistered responses could not be checked; no recovery job was started. Restore access to the configured Form before retrying. ' + String(error.message || error));
+  }
 }
 function previewClaimCorrection(receiptOrResponseId, changes) {
   return claimLock_(function () {

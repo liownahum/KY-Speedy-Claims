@@ -10,7 +10,13 @@ Use this guide with your technical helper. The [Finance User Guide](UserGuide.md
 4. Check the event, form, register and claims-folder links still identify the intended installation. Apply settings with Prepare and check the generated payment/currency choices; earlier claims must retain their information and numbers.
 5. Check submission-trigger ownership and the optional Sunday schedule. Use a separate synthetic event to test the new build, then follow the agreed acceptance plan before collecting real claims.
 
-Existing event copies do not update when the repository or blank distribution template changes. The 0.3.0-preview.2 currency dialog still needs installation and a native check. Preview.1's [recorded one-account results](live-validation.md#browser-assisted-operations-acceptance--1-december-2026) cover its tested operations only; follow the remaining [native acceptance cases](form-pipeline-test.md#new-feature-native-acceptance) for account/access, timing, longer layouts and recovery boundaries.
+Existing event copies do not update when the repository or blank distribution template changes. The currency dialog introduced in 0.3.0-preview.2 and the finance/receipt interface added in 0.4.0-preview.1 still need installation and native checks. Preview.1's [recorded one-account results](live-validation.md#browser-assisted-operations-acceptance--1-december-2026) cover its tested operations only; follow the remaining [native acceptance cases](form-pipeline-test.md#new-feature-native-acceptance) for account/access, timing, longer layouts and recovery boundaries.
+
+## Install the finance-entry and receipt-pack preview
+
+Build and install the complete **0.4.0-preview.1 Code.gs** in the same bound event project. It embeds the HTML interface, receipt compositor and pinned browser library. Preserve all existing properties, IDs, register data and permissions; the explicitly approved display/run-custom-dialog permission (`script.container.ui`) requires replacing appsscript.json as well as Code.gs and completing Google’s permission review. The original five permissions remain; operator identity is not collected. Run Start / open setup, then Prepare to add the independent Receipt type question while preserving legacy unknowns and custom question IDs. Do not recreate the event to upgrade. Native acceptance is still pending.
+
+The private register gains guarded FinanceDrafts, ReceiptHandling and ReceiptPackJobs/ReceiptPackParts metadata only when those actions run. Claims A:Z remain in place. Keep the new Receipt packs output folder and its digital manifests, as well as transfer files needed for interrupted jobs. Real receipts and payment details stay in the restricted installation. See [the new workflow and native checklist](FinanceEntryAndReceipts.md).
 
 ## Hand an existing event to another finance IC
 

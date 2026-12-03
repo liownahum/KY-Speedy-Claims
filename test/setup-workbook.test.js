@@ -101,7 +101,7 @@ function environment() {
 
 test('opening adds menu actions without creating resources or configuration',()=>{
   const env=environment();env.context.onOpen();
-  assert.deepEqual(env.menus.map(item=>item[1]),['initializeClaimSetupWorkbook','configureClaimCurrencyEvent','prepareClaimEvent','activateClaimEvent','refreshClaimSetup','retryClaimEvent','cancelClaimEvent','correctClaimEvent','regenerateClaimEvent','retryClaimRecoveryEvent','exportClaimEvent','exportPreviousClaimEvent','scheduleClaimEvent']);
+  assert.deepEqual(env.menus.map(item=>item[1]),['initializeClaimSetupWorkbook','configureClaimCurrencyEvent','prepareClaimEvent','activateClaimEvent','refreshClaimSetup','addClaimForSomeoneEvent','prepareReceiptPrintPackEvent','retryClaimEvent','cancelClaimEvent','correctClaimEvent','regenerateClaimEvent','retryClaimRecoveryEvent','exportClaimEvent','exportPreviousClaimEvent','scheduleClaimEvent']);
   assert.equal(env.properties.size,0);assert.equal(env.book.sheets.size,0);assert.equal(env.effects.length,0);
 });
 test('initialisation is repeatable and retains edited settings and unrelated tabs',()=>{

@@ -254,6 +254,17 @@ test('a receipt file already assigned to another response cannot be reassigned',
   assert.equal(env.records.size, 1);
 });
 
+test('Form claims cannot reuse a manual claim current or historical filed copy', () => {
+  for (const history of [false, true]) {
+    const env=environment();env.process({...input('manual'),source:{kind:'FINANCE_ENTRY',identityVerification:'FINANCE_ENTERED',reason:'Paper request'}});
+    const manual=env.records.get('manual');
+    if(history)manual.receiptCopyHistory=['owned-copy'];else manual.receiptCopyId='owned-copy';
+    env.records.set('manual',manual);
+    assert.throws(()=>env.process({...input('form'),fileIds:['owned-copy']}),/already linked/);
+    assert.equal(env.records.size,1);
+  }
+});
+
 test('conflicting payment details preserve the prior voucher and flag the new claim', () => {
   const env = environment(); env.process(input());
   const data = input('second'); data.paymentDetails = 'DIFFERENT';
@@ -318,6 +329,27 @@ test('category and receipt type are validated and snapshotted without changing l
     assert.throws(() => core.normalize({ ...data, ...override }, settings));
   }
   assert.equal(core.normalize(data, config).payload.category, undefined);
+});
+
+test('receipt origin is validated and retained independently of expense categories', () => {
+  const settings = { ...config, categories: [], receiptTypeRequiredAfter: '2026-11-12T00:00:00Z' };
+  for (const receiptType of ['Hardcopy', 'E-receipt']) {
+    const claim = core.normalize({ ...input(), receiptType }, settings);
+    assert.equal(claim.payload.receiptType, receiptType);
+    assert.equal(claim.payload.category, undefined);
+  }
+  for (const receiptType of [undefined, '', 'Photo']) {
+    assert.throws(() => core.normalize({ ...input(), receiptType }, settings), /receipt type/);
+  }
+});
+
+test('legacy receipt origin stays unknown before a completed upgrade and is never inferred', () => {
+  const settings = { ...config, receiptTypeRequiredAfter: '2026-11-13T00:00:00Z' };
+  assert.equal(core.normalize(input(), settings).payload.receiptType, undefined);
+  assert.equal(core.normalize(input(), config).payload.receiptType, undefined);
+  assert.equal(core.normalize({ ...input(), receiptType: 'E-receipt' }, config).payload.receiptType, 'E-receipt');
+  assert.throws(() => core.normalize({ ...input(), receiptType: 'Photo' }, settings), /receipt type/);
+  assert.throws(() => core.normalize(input('later', 'a@example.com', '2026-11-13'), settings), /receipt type/);
 });
 
 test('cancellation keeps the original claim and receipt while rebuilding only active totals', () => {

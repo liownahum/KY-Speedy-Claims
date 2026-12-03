@@ -1,8 +1,10 @@
 # Build roadmap
 
-## Current local extension — 0.3.0-preview.2
+## Current local extension — 0.4.0-preview.1
 
-The setup sequence now offers **Set up currency (optional)** before Prepare: SGD only by default, or one alternate code such as IDR with a proposed finance-set SGD-per-unit rate. Confirmation saves a draft in the existing currency cells; Prepare applies it. The new dialog needs its own native acceptance; single-account preview.1 evidence is recorded separately.
+Finance entry and receipt print packs are implemented locally under D25–D27. The new actions, independent Receipt type upgrade, shared physical attachment sheets, 100% A4 pages, reviewed labels and chunked receipt transfers require native Google acceptance. Historical import remains deferred. See [workflow and limits](FinanceEntryAndReceipts.md).
+
+The setup sequence offers **Set up currency (optional)** before Prepare: SGD only by default, or one alternate code such as IDR with a proposed finance-set SGD-per-unit rate. Confirmation saves a draft in the existing currency cells; Prepare applies it. The new dialog needs its own native acceptance; single-account preview.1 evidence is recorded separately.
 
 The authorised implementation covers payment-method selection/strikethrough, one finance-rate alternate currency, recorded past-week PDFs, optional Sunday-evening scheduling, reviewed corrections, claimant-resource reconstruction and the six-guide handbook. Existing cancellation and PDF retention remain. Preview.1 native evidence covers normal single-account operations and unclipped signature text on short PDFs; longer layouts and the full account/calendar/failure matrix remain open.
 

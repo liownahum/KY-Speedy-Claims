@@ -15,6 +15,14 @@ Start in the event's setup workbook. Choose **KY Claims → Refresh status**, re
 
 Do not repair claims by editing the Form Responses cells, Claims rows, hidden State JSON, People/Weeks records or generated Voucher cells. Response-sheet edits are not read as approved corrections; generated voucher edits can be replaced by the next update.
 
+## Finance entries and receipt packs
+
+An interrupted finance entry uses **Retry incomplete submissions** or the same saved draft confirmation. The canonical entry keeps its number, rate and provenance without a raw Form response. If the selected source changed before its saved copy was verified, restore the reviewed bytes/access before retrying; the program does not silently accept different receipt content.
+
+Receipt-pack transfers use a saved job and bounded chunks. Use the dialog’s resume action for that operation after an interrupted transfer or lost save acknowledgement. A changed claim, handling decision, receipt or event setting requires a new reviewed preview. Deliberately creating another pack retains a separate snapshot. Do not delete partial jobs/transfer files as a repair. Correct the underlying issue and follow [receipt-pack recovery](FinanceEntryAndReceipts.md#recovery-and-history).
+
+If Form response discovery fails, canonical finance retries can still proceed, but the results explicitly report that unregistered responses could not be checked. Restore Form access before whole-person regeneration; an unavailable Form never means there were no responses.
+
 ## Correct information
 
 1. Agree the intended information with the claimant and find the receipt number or full event reference. For a response rejected before receiving a number, choose its listed **R1, R2…** entry in the correction action or ask the technical helper to identify its original Form response ID. The prompt lists twenty incomplete responses per page; enter NEXT or BACK to view more.
